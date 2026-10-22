@@ -1,6 +1,4 @@
-
 /''/
-
 
 @startuml
 left to right direction
@@ -18,7 +16,7 @@ User <|-- Admin
 rectangle "HKUST Marketplace System" {
   usecase "Login" as UC_Login
   usecase "Manage Profile" as UC_Profile
-  usecase "View Notifications" as UC_Notif
+  usecase "Manage Notifications" as UC_Notif
 
   usecase "Register as Buyer" as UC_RegBuyer
   usecase "View Listings" as UC_Browse
@@ -35,7 +33,7 @@ rectangle "HKUST Marketplace System" {
   usecase "Register as Seller" as UC_RegSeller
   usecase "Create Listing" as UC_CreateListing
   usecase "Manage My Listings" as UC_MyListings
-  usecase "Respond to Offers" as UC_RespondOffers
+  usecase "Manage Income Deals" as UC_ManageIncomeDeals
   usecase "Generate AI-Assisted Description" as UC_AIDesc
   usecase "View Seller Stats" as UC_Stats
   usecase "Handle Reviews" as UC_Reviews
