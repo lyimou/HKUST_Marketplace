@@ -1,6 +1,6 @@
 <mxfile host="Electron">
   <diagram name="Page-1" id="RzzKsJBNLOtTn1EmxGk3">
-    <mxGraphModel dx="2022" dy="1224" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
+    <mxGraphModel dx="921" dy="697" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
@@ -151,7 +151,7 @@
             <mxGeometry height="33" width="141" x="70.5" y="115" as="geometry" />
           </mxCell>
         </UserObject>
-        <UserObject label="View Notifications" plantUmlId="uc_11" plantUmlBaseStyle="ellipse;html=1;fillColor=#F1F1F1;strokeColor=#181818;whiteSpace=wrap;fontColor=#000000;fontSize=14;" plantUmlBaseValue="View Notifications" id="TOKn5Bn3bZrUvJoGVGNW-13">
+        <UserObject label="Manage Notifications" plantUmlId="uc_11" plantUmlBaseStyle="ellipse;html=1;fillColor=#F1F1F1;strokeColor=#181818;whiteSpace=wrap;fontColor=#000000;fontSize=14;" plantUmlBaseValue="View Notifications" id="TOKn5Bn3bZrUvJoGVGNW-13">
           <mxCell parent="TOKn5Bn3bZrUvJoGVGNW-10" style="ellipse;html=1;fillColor=#F1F1F1;strokeColor=#181818;whiteSpace=wrap;fontColor=#000000;fontSize=14;" vertex="1">
             <mxGeometry height="36" width="156" x="63" y="188" as="geometry" />
           </mxCell>
@@ -221,7 +221,7 @@
             <mxGeometry height="39" width="169" x="331" y="183" as="geometry" />
           </mxCell>
         </UserObject>
-        <UserObject label="Respond to Offers" plantUmlId="uc_26" plantUmlBaseStyle="ellipse;html=1;fillColor=#F1F1F1;strokeColor=#181818;whiteSpace=wrap;fontColor=#000000;fontSize=14;" plantUmlBaseValue="Respond to Offers" id="TOKn5Bn3bZrUvJoGVGNW-28">
+        <UserObject label="Manage Income Deals" plantUmlId="uc_26" plantUmlBaseStyle="ellipse;html=1;fillColor=#F1F1F1;strokeColor=#181818;whiteSpace=wrap;fontColor=#000000;fontSize=14;" plantUmlBaseValue="Respond to Offers" id="TOKn5Bn3bZrUvJoGVGNW-28">
           <mxCell parent="TOKn5Bn3bZrUvJoGVGNW-10" style="ellipse;html=1;fillColor=#F1F1F1;strokeColor=#181818;whiteSpace=wrap;fontColor=#000000;fontSize=14;" vertex="1">
             <mxGeometry height="35" width="151" x="340" y="258" as="geometry" />
           </mxCell>
