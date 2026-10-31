@@ -2,7 +2,7 @@
 
 **Format:** Style 2 | **Date:** 22 October 2026 | **Coverage:** 27 use cases
 
-## Nonfunctional requirements
+## Shared nonfunctional requirements
 
 - **G1 - Access and confidentiality:** All protected reads, writes and exports check the active authenticated role and object ownership at the service/API boundary. A role-changing or expired session cannot continue a protected action; the unconfirmed action ends without a partial change.
 - **G2 - Validation defaults:** Documented design defaults: passwords are 12-128 characters with at least one uppercase ASCII letter, lowercase ASCII letter, digit and non-alphanumeric non-whitespace character; whitespace is not accepted. Photo uploads accept JPG/PNG up to 5 MiB each and six per listing. These choices operationalize configurable requirements rather than claim existing implementation.
@@ -343,7 +343,7 @@ At {Validate Buyer Registration} if the username already exists for a Buyer, Sel
 
 #### A2: Correct Registration Details
 
-At {Validate Buyer Registration} if the full name is blank, the password is weak or confirmation differs:
+At {Validate Buyer Registration} if the full name is blank, the password fails the G2 strength rules or confirmation differs:
 1. The system identifies the invalid fields; no account is created.
 2. The flow of events resumes at {Enter Details}.
 
@@ -454,7 +454,7 @@ At any time before confirmation, if the actor cancels a pending activity before 
 ### Special Requirements
 
 - Shared requirements G1-G5 apply where relevant.
-- A preview does not increment viewCount; an opened detail does.
+- Every successful opening of a listing detail increments viewCount once, including repeated openings by the same Buyer in the same session or on the same day and openings from browse, favourites, following or My Deals. The count is per opening, not per unique Buyer/day/session. Preview cards and Seller/Admin previews do not increment it; one opening does not create duplicate timed view-log entries.
 - Only currently available items accept new requests; popularity is one permitted recommendation strategy.
 
 **Related domain classes:** Buyer, Seller, Listing, Photo, Category, Rating.
@@ -479,12 +479,12 @@ Seller -- (Chat)
 ### Preconditions
 
 - The actor has an authenticated, active Buyer or Seller account.
-- The actor is a participant in the selected listing conversation.
+- A Buyer can access the selected Listing, or a Seller owns the Listing associated with an existing Buyer conversation. A Buyer does not need an existing ChatThread to initiate chat.
 
 ### Basic Flow
 
-1. The Buyer or Seller opens the conversation associated with a listing.
-2. The system displays the shared message history and the text, formal-proposal and search activities permitted for the participating actor.
+1. The Buyer opens Chat from an accessible Listing, or the Seller opens a selected Buyer's conversation for an owned Listing.
+2. The system retrieves the unique ChatThread for that Buyer and Listing, or atomically creates it with the Listing's Seller on the Buyer's first entry. It displays the shared history and the text, formal-proposal and search activities permitted for the participating actor.
 {Select Activity}
 3. While the participating actor has an activity to perform:
 3.1. If Send Text Message is selected, perform subflow S1: Send Text Message.
@@ -498,7 +498,7 @@ Seller -- (Chat)
 #### S1: Send Text Message
 
 {Send Text Message}
-1. The actor opens a listing conversation; the system retrieves the unique lifetime ChatThread for its Buyer and Listing.
+1. The actor views the conversation opened at entry; the system uses that same ChatThread and its retained history.
 2. The actor writes a nonblank message.
 {Send Chat Message}
 3. The system verifies membership, stores the text message, updates lastMessageAt and notifies the other participant.
@@ -549,6 +549,7 @@ At any time before confirmation, if the actor cancels a pending activity before 
 
 - Shared requirements G1-G5 apply where relevant.
 - One Buyer and one Listing identify a single lifetime ChatThread. Only that conversation's Buyer and Seller can send/read messages.
+- Creating a conversation requires no prior Offer, BorrowRequest or Claim; concurrent first entries create only one thread, and later entries reuse it.
 - Snapshots are immutable; updating current counter fields must not rewrite old message content.
 
 **Related domain classes:** ChatThread, ChatMessage, Buyer, Seller, Listing, Offer, BorrowRequest, Notification.
@@ -559,7 +560,7 @@ At any time before confirmation, if the actor cancels a pending activity before 
 
 ### Brief Description
 
-Submit and track sale offers, respond to seller counter-offers, and confirm completion of accepted purchases.
+Submit and manage current sale offers, respond to seller counter-offers, and confirm completion of accepted purchases; completed purchase history is viewed in UC-13.
 
 ### Use-case Diagram
 
@@ -675,7 +676,7 @@ At any time before confirmation, if the actor cancels a pending activity before 
 
 ### Brief Description
 
-Request and track item loans, answer lending counters, withdraw pending requests and return borrowed items.
+Submit and manage current borrow requests and active loans, answer lending counters, withdraw pending requests and return borrowed items; returned-loan history is viewed in UC-13.
 
 ### Use-case Diagram
 
@@ -784,7 +785,7 @@ At any time before confirmation, if the actor cancels a pending activity before 
 
 ### Brief Description
 
-Claim a giveaway item, track or withdraw an unaccepted claim and confirm receipt after acceptance.
+Submit and manage current giveaway claims, withdraw unaccepted claims and confirm receipt after acceptance; completed giveaway history is viewed in UC-13.
 
 ### Use-case Diagram
 
@@ -1314,7 +1315,7 @@ At {Validate Seller Registration} if the username is already used by any account
 
 #### A2: Correct Seller Registration
 
-At {Validate Seller Registration} if the name, password, confirmation or optional locations are invalid:
+At {Validate Seller Registration} if the name is blank, the password fails the G2 strength rules, confirmation differs or optional locations are invalid:
 1. The system identifies the invalid fields without storing a partial account.
 2. The flow of events resumes at {Enter Details}.
 
@@ -1561,9 +1562,9 @@ Seller -- (Manage Incoming Requests)
 #### S2: Accept Incoming Request
 
 {Accept Incoming Request}
-1. The Seller reviews the requested terms and selects accept.
+1. The Seller reviews an owned PENDING request's original Buyer-proposed terms and selects accept.
 {Confirm Request Acceptance}
-2. The system rechecks ownership and eligibility: LIVE for sale/lend, or RESERVED by this pending Claim for a giveaway.
+2. The system rechecks ownership, PENDING request state and eligibility: LIVE for sale/lend, or RESERVED by this pending Claim for a giveaway. A COUNTERED request cannot be accepted by the Seller; its counter terms require the Buyer's acceptance.
 3. The Seller confirms; the system records ACCEPTED/APPROVED, creates one BOUGHT/BORROWED/RECEIVED Deal, freezes accepted terms and updates SOLD/RESERVED/LENT/GIVEN as appropriate.
 4. The system resolves competing pending requests consistently, notifies affected buyers and displays the result.
 5. The flow of events resumes at {Select Activity}.
@@ -1571,9 +1572,11 @@ Seller -- (Manage Incoming Requests)
 #### S3: Decline Incoming Request
 
 {Decline Incoming Request}
-1. The Seller supplies the decline decision for a pending owned request and confirms.
-2. The system records REJECTED or DECLINED, releases only the rejected Claim's reservation when applicable, and notifies the Buyer.
-3. The flow of events resumes at {Select Activity}.
+1. The Seller chooses to decline an owned PENDING or COUNTERED request.
+{Confirm Request Decline}
+2. The system rechecks that the request is still PENDING or COUNTERED and has no accepted Deal; the Seller confirms.
+3. The system records REJECTED for an Offer/BorrowRequest or DECLINED for a Claim. If that Claim held the giveaway reservation, the system releases only that reservation and restores LIVE only if the Listing and Seller remain eligible, the Listing is not removed/deleted, and no other valid occupancy exists. It notifies the Buyer.
+4. The flow of events resumes at {Select Activity}.
 
 #### S4: Counter Sale or Borrow Request
 
@@ -1588,7 +1591,7 @@ Seller -- (Manage Incoming Requests)
 
 #### A1: Reject Stale Acceptance
 
-At {Confirm Request Acceptance} if the request is terminal or another operation has made the listing unavailable:
+At {Confirm Request Acceptance} if the request is no longer PENDING, including COUNTERED, or another operation has made the listing unavailable:
 1. The system refuses the acceptance, refreshes current states and creates no duplicate Deal.
 2. The flow of events resumes at {Select Activity}.
 
@@ -1598,10 +1601,10 @@ At {Validate Seller Counter} if the request is a Claim or the price/dates are in
 1. The system explains the invalid action and preserves the request.
 2. The flow of events resumes at {Select Activity}.
 
-#### A3: Restore Rejected Giveaway
+#### A3: Reject Stale Decline
 
-At {Decline Incoming Request} if the declined pending Claim held the giveaway reservation:
-1. The system restores LIVE only when no valid occupancy, deletion or removal prevents it and informs the Buyer.
+At {Confirm Request Decline} if the request has already been accepted, withdrawn, declined/rejected or cancelled:
+1. The system rejects the stale decline, displays the current state and preserves any existing Deal and its occupancy.
 2. The flow of events resumes at {Select Activity}.
 
 #### A4: Cancel Unconfirmed Activity
@@ -1979,6 +1982,7 @@ At any time before confirmation, if the actor cancels a pending activity before 
 - Shared requirements G1-G5 apply where relevant.
 - Bulk results identify successes and skipped/failed items explicitly.
 - Only the first successful transition to public availability fills postedDate; submittedAt retains the review-submission meaning.
+- Administrator-created PENDING listings follow this same review flow. An authorized Admin may review a listing that they added on behalf of a Seller, including in the seeded single-Admin setup; approval/rejection still requires the ordinary validation, confirmation, reason and audit rules.
 
 **Related domain classes:** Admin, Seller, Listing, Photo, Category, Notification.
 
@@ -2001,6 +2005,7 @@ Admin -- (Manage All Users)
 ### Preconditions
 
 - The Admin has an authenticated, active Admin account.
+- S4 additionally requires Admin.adminLevel = SUPER_ADMIN. An ADMIN-level account may manage Buyer/Seller accounts but cannot manage other Admin accounts; both levels use the ordinary Admin login.
 
 ### Basic Flow
 
@@ -2039,9 +2044,10 @@ Admin -- (Manage All Users)
 {Deactivate or Delete Accounts}
 1. The Admin selects one or more permitted accounts and chooses deactivate or delete.
 {Confirm Account Removal}
-2. The system explains affected listings, retained deals/chats and soft-deletion consequences; the Admin confirms.
-3. The system sets DEACTIVATED or DELETED/deletedAt, invalidates affected sessions, resolves pending requests and preserves transaction/chat history with an audit.
-4. The flow of events resumes at {Select Activity}.
+2. The system explains that the accounts lose access, Sellers' listings become unavailable to new requests, unaccepted requests are cancelled, and accepted Deals and chat history are retained; the Admin confirms.
+3. The system sets DEACTIVATED or DELETED/deletedAt, invalidates affected sessions, excludes affected Sellers' listings from public browsing and rejects new offers, borrow requests and claims on them. It cancels affected unaccepted requests and records an audit.
+4. Existing accepted Deals retain their status and agreed terms. Borrow reminders and automatic return continue using the original due dates; authorized active counterparts retain access to historical Deals and conversations.
+5. The flow of events resumes at {Select Activity}.
 
 #### S4: Manage Other Admins
 
@@ -2086,7 +2092,8 @@ At any time before confirmation, if the actor cancels a pending activity before 
 
 - Shared requirements G1-G5 apply where relevant.
 - Other-admin management is the optional multi-admin enhancement; no public Admin registration is added.
-- Deletion retains stable historical identity references; existing borrowed Deals are handled explicitly rather than silently erased or completed.
+- Deactivation/deletion retains account identity references, accepted Deals, ChatThreads and ChatMessages; it does not itself cancel or complete an accepted Deal.
+- Cancelling an unaccepted Claim releases only its own reservation. A released or returned Listing becomes LIVE only if its Seller is active, the Listing is not removed/deleted, and no other valid occupancy exists. An inactive/deleted Seller's listings remain unavailable to new requests while authorized administrative/history access is retained.
 
 **Related domain classes:** Admin, User, Buyer, Seller, Listing, Deal, ChatThread, Notification.
 
@@ -2194,6 +2201,7 @@ At any time before confirmation, if the actor cancels a pending activity before 
 
 - Shared requirements G1-G5 apply where relevant.
 - This specification chooses the ordinary PENDING review path for administrator-created listings; immediate approval is not assumed.
+- Administrator-created listings are reviewed through UC-22; an authorized creating Admin may perform that review under the same checks and recorded audit as any other submission.
 - Bulk operations report per-item results; unrelated buyers do not receive removal notifications.
 
 **Related domain classes:** Admin, Seller, Listing, Photo, Category, Offer, BorrowRequest, Claim, Deal, Notification.
