@@ -65,7 +65,7 @@ Buyer --> UC_ReportList
 Seller --> UC_RegSeller
 Seller --> UC_CreateListing
 Seller --> UC_MyListings
-Seller --> UC_RespondOffers
+Seller --> UC_ManageIncomeDeals
 Seller --> UC_Chat
 Seller --> UC_AIDesc
 Seller --> UC_Stats
