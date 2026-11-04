@@ -1,128 +1,40 @@
-# HKUST Marketplace — Frontend Demo / Skeleton
+# HKUST Marketplace — Group 46
 
-A complete **JavaFX + Maven** frontend-only demo of the HKUST Campus Marketplace platform.  
-Designed as a **skeleton / starter code** for students to implement the full project requirements (backend, persistence, real business logic, etc.).
+Java 21 + JavaFX + Maven + SQLite 的完整校园二手市场课程项目。
 
-## Prerequisites
+**请先阅读 [项目说明_中文.md](项目说明_中文.md)**，其中包含安装、账号、三个角色的操作流程、数据库、LLM 配置、业务规则、测试和需求对应表。
 
-1. **JDK 17 or newer** (full JDK, not only JRE)
-   - Download: https://adoptium.net/ (Temurin 17 or 21 recommended)
-   - After install, open a **new** PowerShell and check:
-     ```powershell
-     java -version
-     javac -version
-     ```
-   - Both commands must work. If `javac` is missing, you only have a JRE — install the JDK.
+## 快速启动
 
-2. **Maven is optional** — this project includes the **Maven Wrapper** (`mvnw.cmd` on Windows).
-
-## How to Run (Windows)
-
-Open **PowerShell** or **Command Prompt** in the project folder  
-(`...\HKUST-Marketplace\HKUST-Marketplace`):
+1. 在 IntelliJ IDEA 中打开本目录的 `pom.xml`，选择 JDK 21 或以上。
+2. 等待 Maven 下载依赖。
+3. Windows 双击 `start.cmd`，或者在项目目录运行：
 
 ```powershell
-.\mvnw.cmd clean javafx:run
+.\mvnw.cmd javafx:run
 ```
 
-First run downloads Maven automatically (needs internet). Then the app window should open.
+初始管理员：`admin@ust.hk` / `AdminDemo!2026`。
 
-### Alternative: if you already installed Maven and added it to PATH
+管理员登录后点击 **Load demo data**，可创建以下演示账号和三类商品：
+
+| 角色 | 用户名 | 密码 |
+|---|---|---|
+| BUYER | alice | BuyerDemo!2026 |
+| BUYER | bob | BuyerDemo!2026 |
+| SELLER | charlie | SellerDemo!2026 |
+
+数据库首次启动自动创建在 `data/marketplace.db`。LLM 为可配置功能；不填写密钥也能操作市场的其他功能。
 
 ```powershell
-mvn clean javafx:run
+# 自动化业务测试和 JaCoCo
+.\mvnw.cmd clean verify
+
+# 包含 JavaFX 界面渲染检查，需要有桌面环境
+.\mvnw.cmd '-Dmarketplace.uiTest=true' verify
+
+# 正常借用规则：最短 2 小时；默认演示模式为最短 5 秒
+.\mvnw.cmd '-Dmarketplace.testMode=false' javafx:run
 ```
 
-### Run from IntelliJ IDEA
-
-1. Open the project folder as a Maven project
-2. Wait for dependencies to download
-3. Open `MarketplaceApp.java` → right-click → **Run**
-
-### Run from VS Code
-
-1. Install **Extension Pack for Java**
-2. Open the folder
-3. Run `MarketplaceApp.java`
-
-## Demo Credentials
-
-| Role   | Username  | Password   |
-|--------|-----------|------------|
-| Admin  | `admin`   | `admin123` |
-| Buyer  | `alice`   | `password1`|
-| Buyer  | `bob`     | `password1`|
-| Seller | `charlie` | `password1`|
-| Seller | `diana`   | `password1`|
-
-## Features Implemented (UI Only)
-
-### Shared
-- Welcome screen with role selection (Buyer / Seller / Admin)
-- HKUST branding (logo + colour palette: deep blue `#003974` + gold `#A68137`)
-- Modern card-based UI, icons (Ikonli), consistent sidebars & top bars
-- In-memory dummy data (no database / no network)
-
-### Buyer Portal
-- Registration, Login, Browse Marketplace, Make Offer / Borrow / Claim
-- My Deals, Deal History, Favourites (placeholder), Notifications, Profile
-
-### Seller Portal
-- Registration, Login, Create Listing, My Listings
-- Seller Stats (charts), Reviews & Feedback, Notifications, Profile
-
-### Admin Portal
-- Login only (seeded), Listing Review (approve/reject)
-- Manage Users, All Listings, All Deals, Seller Ratings, Notifications, Profile
-
-## Project Structure
-
-```
-HKUST-Marketplace/
-├── mvnw / mvnw.cmd          ← Maven Wrapper (use these!)
-├── pom.xml
-├── README.md
-└── src/main/
-    ├── java/com/hkust/marketplace/
-    │   ├── MarketplaceApp.java
-    │   ├── controllers/
-    │   ├── models/
-    │   └── utils/
-    └── resources/
-        ├── fxml/
-        ├── css/styles.css
-        └── images/hkust_logo.png
-```
-
-## Troubleshooting
-
-### `mvn` is not recognized
-Use the wrapper instead:
-```powershell
-.\mvnw.cmd clean javafx:run
-```
-
-### `java` / `javac` not recognized
-Install JDK 17+ from https://adoptium.net/ and **restart the terminal**.  
-Make sure the installer option “Add to PATH” was checked.
-
-### Build fails with JavaFX / DISPLAY errors
-You need a normal desktop session (not a headless server). On Windows this is usually fine.
-
-### To see the real error
-```powershell
-.\mvnw.cmd clean javafx:run -e
-```
-Copy the lines that start with `Exception in thread` or `Caused by`.
-
-## For Students — Next Steps (Backend)
-
-1. Replace `DummyDataService` with real repositories / REST clients
-2. Hash passwords (BCrypt) — never store plaintext
-3. Add JWT / session auth and enforce RBAC on the API
-4. Persist data in a database
-5. Photo upload, chat, auto-return for borrowed items, etc.
-
-## Licence
-
-Educational use — HKUST COMP project skeleton.
+主入口为 `com.hkust.marketplace.MarketplaceApp`。建议通过 Maven `javafx:run` 启动，以便自动配置 JavaFX 原生库。
