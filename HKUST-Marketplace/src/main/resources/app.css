@@ -1,0 +1,21 @@
+.root { -fx-font-family: "Segoe UI", "Microsoft YaHei"; -fx-font-size: 13px; -fx-background-color: #f3f5f8; -fx-text-fill: #1d3149; }
+.label { -fx-text-fill: #253b53; }
+.heading { -fx-font-size: 23px; -fx-font-weight: bold; -fx-text-fill: #123b65; }
+.sidebar { -fx-background-color: #e5edf5; -fx-spacing: 10; }
+.sidebar .button { -fx-max-width: infinity; -fx-alignment: center-left; -fx-background-color: transparent; -fx-text-fill: #173e62; -fx-padding: 10 12; }
+.sidebar .button:hover { -fx-background-color: #d1dfed; }
+.button { -fx-background-color: #e3ebf3; -fx-text-fill: #173e62; -fx-background-radius: 7; -fx-padding: 9 15; -fx-cursor: hand; }
+.button:hover { -fx-background-color: #cbddeb; }
+.primary { -fx-background-color: #064f7b; -fx-text-fill: white; }
+.card { -fx-background-color: white; -fx-background-radius: 12; -fx-border-color: #dce5ee; -fx-border-radius: 12; -fx-padding: 20; }
+.card .heading { -fx-font-size: 18px; }
+.unavailable { -fx-background-color: #e8eaed; -fx-border-color: #bfaaaa; }
+.photo-placeholder { -fx-background-color: #dbe8ee; -fx-alignment: center; -fx-text-fill: #355b74; -fx-font-weight: bold; }
+.login { -fx-background-color: linear-gradient(to bottom right, #dbe8f2, #f4f1e9); -fx-padding: 35; }
+.text-field, .password-field, .text-area, .combo-box { -fx-background-radius: 6; -fx-border-radius: 6; -fx-border-color: #c9d5e0; -fx-background-color: white; -fx-padding: 7; }
+.scroll-pane, .scroll-pane > .viewport { -fx-background-color: transparent; }
+.table-view { -fx-background-color: white; -fx-border-color: #dce5ee; -fx-fixed-cell-size: 38; }
+.table-view .column-header { -fx-background-color: #e6eef6; -fx-size: 40; }
+.table-row-cell:selected { -fx-background-color: #bed9ee; }
+.table-row-cell:selected .text { -fx-fill: #153b5f; }
+.chart { -fx-background-color: white; -fx-padding: 12; }
