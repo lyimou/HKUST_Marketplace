@@ -376,8 +376,8 @@ public final class MarketplaceService implements AutoCloseable {
                       && List.of("DRAFT", "PENDING", "LIVE").contains(before.text("status")),
                   "Only draft, pending or available live listings can be edited.");
             require(
-                before.is("type", input.type()),
-                "Listing type is immutable after creation; create a new listing.");
+                before.is("type", input.type()) || before.is("status", "DRAFT"),
+                "Listing type is immutable after submission; only a draft can change type.");
             owner = before.number("seller_id");
           } else if (u.is("role", "SELLER")) owner = u.number("id");
           Row seller = one(c, "SELECT * FROM users WHERE id=? AND role='SELLER'", owner);
@@ -416,10 +416,11 @@ public final class MarketplaceService implements AutoCloseable {
           else
             execute(
                 c,
-                "UPDATE listings SET title=?,category=?,secondary_category=?,item_condition=?,description=?,price_cents=?,duration_seconds=?,location=?,photos=?,status=?,updated_at=?,submitted_at=CASE WHEN ?='PENDING' THEN ? ELSE submitted_at END,revision=revision+1 WHERE id=?",
+                "UPDATE listings SET title=?,category=?,secondary_category=?,type=?,item_condition=?,description=?,price_cents=?,duration_seconds=?,location=?,photos=?,status=?,updated_at=?,submitted_at=CASE WHEN ?='PENDING' THEN ? ELSE submitted_at END,revision=revision+1 WHERE id=?",
                 input.title(),
                 input.category(),
                 input.secondary(),
+                input.type(),
                 input.condition(),
                 input.description(),
                 input.price(),
@@ -1688,10 +1689,15 @@ public final class MarketplaceService implements AutoCloseable {
           execute(c, "UPDATE users SET verified=1 WHERE id=?", seller);
           String[] titles = {"Calculus textbook", "Study desk lamp", "Badminton racket"};
           String[] types = {"SELL", "LEND", "GIVEAWAY"};
+          String[] photos = {
+            DemoImages.photo("Calculus textbook", new java.awt.Color(47, 85, 151), new java.awt.Color(126, 166, 216)),
+            DemoImages.photo("Study desk lamp", new java.awt.Color(20, 110, 100), new java.awt.Color(120, 200, 180)),
+            DemoImages.photo("Badminton racket", new java.awt.Color(170, 80, 40), new java.awt.Color(240, 170, 90))
+          };
           for (int i = 0; i < 3; i++)
             insert(
                 c,
-                "INSERT INTO listings(seller_id,title,category,type,item_condition,description,price_cents,duration_seconds,location,status,created_at,updated_at,submitted_at,posted_at) VALUES(?,?,?,?,?,?,?,?,?,'LIVE',?,?,?,?)",
+                "INSERT INTO listings(seller_id,title,category,type,item_condition,description,price_cents,duration_seconds,location,photos,status,created_at,updated_at,submitted_at,posted_at) VALUES(?,?,?,?,?,?,?,?,?,?,'LIVE',?,?,?,?)",
                 seller,
                 titles[i],
                 i == 0 ? "Books" : i == 1 ? "Electronics" : "Sports",
@@ -1701,6 +1707,7 @@ public final class MarketplaceService implements AutoCloseable {
                 i == 0 ? 8000 : 0,
                 i == 1 ? 2592000 : 0,
                 "Library",
+                JSON.toJson(List.of(photos[i])),
                 now(),
                 now(),
                 now(),

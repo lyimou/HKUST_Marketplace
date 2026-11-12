@@ -6,3 +6,9 @@ config.properties
 *.db-shm
 .idea/
 *.iml
+
+# Local-only Chinese working copies (never submitted)
+项目说明_中文.md
+docs/测试结果.md
+docs/验收与测试.md
+docs/zh/
