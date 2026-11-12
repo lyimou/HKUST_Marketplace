@@ -12,3 +12,6 @@ config.properties
 docs/测试结果.md
 docs/验收与测试.md
 docs/zh/
+docs/代码与提交要求检查_*.md
+docs/LLM功能实测_*.md
+docs/修复记录_*.md

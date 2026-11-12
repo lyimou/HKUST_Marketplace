@@ -278,7 +278,7 @@ Back up the database by closing the UI and worker and copying the whole `data` d
 .\mvnw.cmd '-Dmarketplace.uiTest=true' verify
 ```
 
-Tests use JUnit 5 and temporary SQLite files, so they never touch the demo database. The UI render test requires a desktop session and is opt-in. Results are in `target/surefire-reports/`; JaCoCo HTML is at `target/site/jacoco/index.html`. UI snapshots are in `target/ui-smoke/`. See [docs/test-results.md](docs/test-results.md) for the current 43-test result and branch coverage.
+Tests use JUnit 5 and temporary SQLite files, so they never touch the demo database. The UI render test requires a desktop session and is opt-in. Results are in `target/surefire-reports/`; JaCoCo HTML is at `target/site/jacoco/index.html`. UI snapshots are in `target/ui-smoke/`. See [docs/test-results.md](docs/test-results.md) for the current 126-test result and branch coverage.
 
 The submission ZIP contains source, the Maven Wrapper, `pom.xml`, the blank configuration example, and Markdown documentation. It excludes `data`, real `config.properties`, IDE caches and Maven dependencies. The database is created on the grader's first run.
 

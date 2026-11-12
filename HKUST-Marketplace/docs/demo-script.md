@@ -39,8 +39,8 @@ $env:JAVA_HOME = 'C:\path\to\jdk-21'
 1. Sign in as **SELLER** (charlie).
 2. **Create listing**: choose **SELL**; enter item name, category, condition, description, price and meet-up location.
 3. Upload one or two JPG/PNG photos; select one → **Use selected as cover**.
-4. Click **Generate AI suggestion** (short/medium/detailed):
-   - On success, show the editable suggestion window → **Apply to description**.
+4. Use the default **short** style, then click **Generate AI suggestion** (medium/detailed remain available):
+   - On success, read the visible factual-review warning, remove any unsupported claims in the editable suggestion window, then **Apply to description**.
    - On HTTP 429/timeout, explain the free-model rate limit and use `glm-4.5-flash` or the manual description; do not block the demo.
 5. **Preview as buyer**: show the buyer-style card (must be LIVE/available, not grey PREVIEW).
 6. **Submit for review** → confirm; return to My listings and show PENDING.
@@ -92,4 +92,4 @@ $env:JAVA_HOME = 'C:\path\to\jdk-21'
 - Passwords use PBKDF2 with a random salt; a password change revokes every session.
 - Notifications catch up after offline periods / restart (worker).
 - Soft deletion keeps deals and chats; takedown notifications go only to affected buyers with unresolved requests.
-- Tests: 43/43 passing; overall branch coverage 66.81% (see `docs/test-results.md`).
+- Tests: 126/126 passing; overall branch coverage 70.85% (see `docs/test-results.md`). The new AI regression cases use localhost mocks, so routine testing does not spend provider quota.

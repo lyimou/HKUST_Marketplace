@@ -3,6 +3,10 @@
 The application calls an OpenAI-compatible `POST {LLM_BASE_URL}/chat/completions` through `AiClient`.
 Keep the key only in the local `config.properties` or environment variables: **never commit it, include it in the ZIP, or show it in screenshots.**
 
+After the 2026-11-12 fixes, short is the default description style and a stricter facts-only prompt is used. The suggestion window warns: **AI text may contain unsupported details. Verify every sentence before applying.** Edit unsupported claims before Apply. A stronger prompt is not a guarantee of factual accuracy.
+
+The corrected client is covered by 65 offline test cases for provider errors, malformed output, timeout, configuration and sentiment normalization. The fix verification made **zero new real-provider requests**; the historical six-request result remains separate integration evidence. See [bug-fix-notes.md](bug-fix-notes.md) and [test-results.md](test-results.md).
+
 ## 1. Working configuration
 
 ```properties

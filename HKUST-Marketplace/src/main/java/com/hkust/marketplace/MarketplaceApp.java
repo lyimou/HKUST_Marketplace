@@ -5,6 +5,7 @@ import java.math.BigDecimal;
 import java.nio.file.*;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
+import java.time.format.ResolverStyle;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.*;
@@ -30,8 +31,10 @@ public final class MarketplaceApp extends Application {
   private VBox content;
   private Label badge;
   private Timeline badgeTimer;
+  private Supplier<AiClient> aiClients = AiClient::new;
   private static final ZoneId ZONE = ZoneId.of("Asia/Hong_Kong");
-  private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+  private static final DateTimeFormatter DATE =
+      DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss").withResolverStyle(ResolverStyle.STRICT);
 
   @Override
   public void start(Stage primary) {
@@ -175,8 +178,27 @@ public final class MarketplaceApp extends Application {
     try {
       return LocalDateTime.parse(value.strip(), DATE).atZone(ZONE).toEpochSecond();
     } catch (Exception e) {
-      throw new IllegalArgumentException("Date format: yyyy-MM-dd HH:mm:ss (Hong Kong time).");
+      throw new IllegalArgumentException(
+          "Date format: yyyy-MM-dd HH:mm:ss (Hong Kong time); date must exist.");
     }
+  }
+
+  /**
+   * Recheck the original session before an external request or final export.
+   *
+   * <pre>
+   * Args:
+   * - captured: The session that opened the action, not a replacement account's session.
+   *
+   * Returns:
+   * - No value; a stale, expired or revoked session aborts the action.
+   * </pre>
+   */
+  private void requireCurrentSession(MarketplaceService.Session captured) {
+    if (!Objects.equals(session, captured))
+      throw new IllegalArgumentException(
+          "Your session changed. Reopen this action after signing in.");
+    service.profile(captured);
   }
 
   private long cents(String value) {
@@ -540,8 +562,9 @@ public final class MarketplaceApp extends Application {
         button(
             "Export current results",
             () -> {
+              MarketplaceService.Session captured = session;
               grid.reload();
-              service.profile(session);
+              requireCurrentSession(captured);
               FileChooser chooser = new FileChooser();
               chooser.setTitle("Save " + title);
               chooser.setInitialFileName(title.replace(' ', '_') + "." + format.getValue());
@@ -553,6 +576,8 @@ public final class MarketplaceApp extends Application {
               File file = chooser.showSaveDialog(stage);
               if (file != null)
                 try {
+                  requireCurrentSession(captured);
+                  grid.reload();
                   List<Row> rows = new ArrayList<>();
                   String[] cols =
                       grid.table.getColumns().stream()
@@ -563,6 +588,7 @@ public final class MarketplaceApp extends Application {
                     for (String col : cols) formatted.put(col, display(r, col));
                     rows.add(formatted);
                   }
+                  requireCurrentSession(captured);
                   Exports.write(
                       file.toPath(),
                       title
@@ -989,7 +1015,7 @@ public final class MarketplaceApp extends Application {
                           + (listing.is("type", "SELL")
                               ? "HK$" + price.getText()
                               : listing.is("type", "LEND")
-                                  ? from.getText() + " to " + to.getText()
+                                  ? date(terms.start()) + " to " + date(terms.end())
                                   : "Free giveaway; reserves immediately, seller confirms next.");
                   if (confirm(details)) {
                     if (counter)
@@ -1165,12 +1191,7 @@ public final class MarketplaceApp extends Application {
           }
           identity[0] =
               service.saveListing(
-                  session,
-                  identity[0],
-                  chosenSeller.get(),
-                  input.get(),
-                  false,
-                  identity[1]);
+                  session, identity[0], chosenSeller.get(), input.get(), false, identity[1]);
           Row row = service.detail(session, identity[0], false);
           identity[1] = row.number("revision");
           saved.setText("Draft #" + identity[0] + " saved at " + LocalTime.now(ZONE).withNano(0));
@@ -1249,12 +1270,17 @@ public final class MarketplaceApp extends Application {
                       int i = photoList.getSelectionModel().getSelectedIndex();
                       if (i >= 0) popup("Photo", box(image(photos.get(i), 780, 600)));
                     })));
-    ComboBox<String> style = combo(List.of("short", "medium", "detailed"), "medium");
+    ComboBox<String> style = combo(List.of("short", "medium", "detailed"), "short");
     Button ai = button("Generate AI suggestion", () -> {});
     ai.setOnAction(
         e -> {
           MarketplaceService.Session captured = session;
-          run(() -> service.profile(captured));
+          try {
+            requireCurrentSession(captured);
+          } catch (RuntimeException ex) {
+            error(ex);
+            return;
+          }
           String facts =
               "Write a "
                   + style.getValue()
@@ -1268,16 +1294,16 @@ public final class MarketplaceApp extends Application {
                   + description.getText();
           async(
               ai,
-              () -> new AiClient().generate(facts),
+              () -> aiClients.get().generate(facts),
               result -> {
-                service.profile(captured);
+                requireCurrentSession(captured);
                 TextArea editable = new TextArea(result);
                 editable.setWrapText(true);
                 VBox suggestion =
                     box(
                         heading("Review AI wording"),
                         label(
-                            "Verify every statement before applying. The original draft remains saved until Apply."),
+                            "AI text may contain unsupported details. Verify every sentence before applying. The original draft remains saved until Apply."),
                         editable);
                 suggestion
                     .getChildren()
@@ -1285,7 +1311,7 @@ public final class MarketplaceApp extends Application {
                         button(
                             "Apply to description",
                             () -> {
-                              service.profile(captured);
+                              requireCurrentSession(captured);
                               description.setText(editable.getText());
                               ((Stage) suggestion.getScene().getWindow()).close();
                               info("Description selected; review and submit when ready.");
@@ -1949,17 +1975,24 @@ public final class MarketplaceApp extends Application {
           e -> {
             Row r = g.selected();
             MarketplaceService.Session captured = session;
-            service.profile(captured);
+            try {
+              requireCurrentSession(captured);
+            } catch (RuntimeException ex) {
+              error(ex);
+              return;
+            }
             async(
                 sentiment,
                 () ->
-                    new AiClient()
+                    aiClients
+                        .get()
                         .generate(
                             "Classify this review sentiment. Return exactly one lowercase word: positive, neutral, or negative. Review: "
                                 + r.text("comment")),
                 result -> {
+                  requireCurrentSession(captured);
                   service.storeSentiment(
-                      captured, r.number("id"), result.strip().toLowerCase(Locale.ROOT));
+                      captured, r.number("id"), AiClient.normalizeSentiment(result));
                   g.reload();
                 });
           });
