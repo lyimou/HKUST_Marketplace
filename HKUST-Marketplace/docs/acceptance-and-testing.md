@@ -8,7 +8,9 @@
 
 `ExportsAndPhotosTest` validates CSV escaping and formula protection, a real XLSX ZIP structure with text cells, an openable multi-page PDF, actual PNG decoding and rejection of fake images.
 
-`UiSmokeTest` is an explicitly enabled desktop render check. It creates three role workspaces in a temporary database, renders login, marketplace, requests/deals, notifications, profile, reviews, seller editor/statistics and administrator user/report pages, and saves snapshots. It also checks that opening and closing an empty editor does not create a draft. It checks construction and rendering, not every button on every page.
+New regression suites cover strict calendar dates and final-session checks (`MarketplaceAppRegressionTest`), overdue self-return ordering and one-time reminders (`BorrowReturnRegressionTest`), measured PDF wrapping/Unicode/margins and multiline CSV prefixes (`ExportsRegressionTest`), and offline provider/configuration/error/sentiment paths (`AiClientTest`). The AI tests use an injected localhost provider and dummy credentials; they never use the real configuration file or a paid endpoint. Critical transaction/moderation/review exception checks now require the intended validation exception.
+
+`UiSmokeTest` is an explicitly enabled desktop render check. It creates three role workspaces in a temporary database, renders login, marketplace, requests/deals, notifications, profile, reviews, seller editor/statistics and administrator user/report pages, and saves snapshots. It checks that opening and closing an empty editor does not create a draft. It also fires the real Generate button after session revocation and asserts that the AI client factory is never reached. This is targeted interaction coverage, not a click-through of every button.
 
 ```powershell
 .\mvnw.cmd clean verify

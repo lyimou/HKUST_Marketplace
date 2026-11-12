@@ -46,8 +46,27 @@ public final class MarketplaceService implements AutoCloseable {
   private final long minBorrow;
   private ScheduledExecutorService worker;
 
+  /**
+   * An opaque session handle whose role and validity are always checked in the database.
+   *
+   * @param token the unpredictable authentication token
+   */
   public record Session(String token) {}
 
+  /**
+   * Editable listing content supplied to the validated save operation.
+   *
+   * @param title the item name
+   * @param category the primary category
+   * @param secondary the optional distinct second category
+   * @param type SELL, LEND or GIVEAWAY
+   * @param condition the predefined item condition
+   * @param description the seller-reviewed item description
+   * @param price the sale amount in integer HKD cents
+   * @param duration the maximum lending duration in seconds
+   * @param location the predefined meet-up location
+   * @param photos ordered Base64 JPG/PNG contents, with the cover first
+   */
   public record ListingInput(
       String title,
       String category,
@@ -60,8 +79,21 @@ public final class MarketplaceService implements AutoCloseable {
       String location,
       List<String> photos) {}
 
+  /**
+   * Proposed or accepted monetary and borrowing terms.
+   *
+   * @param price the sale amount in integer HKD cents
+   * @param start the proposed borrowing start as epoch seconds
+   * @param end the proposed borrowing end as epoch seconds
+   */
   public record Terms(long price, long start, long end) {}
 
+  /**
+   * Open the persisted marketplace and seed its administrator if needed.
+   *
+   * @param path the SQLite database file
+   * @param testMode whether to allow the five-second demonstration borrowing minimum
+   */
   public MarketplaceService(Path path, boolean testMode) {
     this(path, Clock.systemUTC(), testMode);
   }
@@ -77,6 +109,11 @@ public final class MarketplaceService implements AutoCloseable {
     return clock.instant().getEpochSecond();
   }
 
+  /**
+   * Return the configured lower borrowing-duration bound.
+   *
+   * @return five seconds in test mode or two hours in normal mode
+   */
   public long minimumBorrowSeconds() {
     return minBorrow;
   }
@@ -229,6 +266,20 @@ public final class MarketplaceService implements AutoCloseable {
         now());
   }
 
+  /**
+   * Register a buyer or seller with a globally unique username and a salted password hash.
+   *
+   * @param username the case-insensitive account name
+   * @param name the required full name
+   * @param password the password meeting the documented strength rules
+   * @param confirm the matching password confirmation
+   * @param role BUYER or SELLER; public administrator registration is forbidden
+   * @param residence the optional residence or hall
+   * @param bio the optional seller biography
+   * @param location the optional preferred meet-up locations
+   * @return the created account ID
+   * @throws IllegalArgumentException if required data, uniqueness or credentials are invalid
+   */
   public long register(
       String username,
       String name,
@@ -258,8 +309,17 @@ public final class MarketplaceService implements AutoCloseable {
    * Returns:
    * - An unpredictable, expiring session token for the authenticated account.
    * </pre>
+   *
+   * @param username the globally unique account name
+   * @param password the supplied password
+   * @param role the selected portal role
+   * @return the active, expiring session handle
+   * @throws IllegalArgumentException if credentials, account status or role do not match
    */
   public Session login(String username, String password, String role) {
+    require(
+        username != null && !username.isBlank() && password != null && role != null,
+        "Invalid credentials, role or inactive account.");
     return db.transaction(
         c -> {
           List<Row> rows = query(c, "SELECT * FROM users WHERE username=?", username.strip());
@@ -277,6 +337,11 @@ public final class MarketplaceService implements AutoCloseable {
         });
   }
 
+  /**
+   * Revoke the supplied session without affecting other accounts.
+   *
+   * @param s the session to revoke, or null when already signed out
+   */
   public void logout(Session s) {
     if (s != null)
       db.transaction(
@@ -286,6 +351,12 @@ public final class MarketplaceService implements AutoCloseable {
           });
   }
 
+  /**
+   * Read the authenticated account's profile without exposing its password hash.
+   *
+   * @param s the active account session
+   * @return the account profile projection
+   */
   public Row profile(Session s) {
     return db.transaction(
         c -> {
@@ -295,6 +366,20 @@ public final class MarketplaceService implements AutoCloseable {
         });
   }
 
+  /**
+   * Re-authenticate and atomically save permitted profile fields or a new password.
+   *
+   * @param s the active account session
+   * @param current the current password required to authorize any profile change
+   * @param fullName the nonblank updated full name
+   * @param residence the updated residence or hall
+   * @param bio the updated seller biography
+   * @param location the updated preferred meet-up locations
+   * @param avatar Base64 JPG/PNG contents, or an empty string to remove the picture
+   * @param password the new password, or an empty string to retain the existing password
+   * @param confirm the matching new-password confirmation
+   * @throws IllegalArgumentException if re-authentication or field validation fails
+   */
   public void updateProfile(
       Session s,
       String current,
@@ -357,6 +442,15 @@ public final class MarketplaceService implements AutoCloseable {
    * Returns:
    * - The saved listing ID.
    * </pre>
+   *
+   * @param session the active seller or administrator session
+   * @param id the existing listing ID, or zero to create a listing
+   * @param sellerId the actual seller for a new administrator-created listing
+   * @param input the editable content and ordered photo data
+   * @param submit whether to submit a draft to the pending-review queue
+   * @param revision the listing version observed by the editor
+   * @return the persisted listing ID
+   * @throws IllegalArgumentException if ownership, state, revision or content is invalid
    */
   public long saveListing(
       Session session, long id, long sellerId, ListingInput input, boolean submit, long revision) {
@@ -576,6 +670,16 @@ public final class MarketplaceService implements AutoCloseable {
         });
   }
 
+  /**
+   * Approve or reject an unchanged pending submission and notify the affected users.
+   *
+   * @param s the active administrator session
+   * @param id the pending listing ID
+   * @param approve true to approve, or false to reject
+   * @param reason the required written reason for rejection
+   * @param revision the submission version the administrator reviewed
+   * @throws IllegalArgumentException if authorization, pending state or validation fails
+   */
   public void moderate(Session s, long id, boolean approve, String reason, long revision) {
     db.transaction(
         c -> {
@@ -722,6 +826,13 @@ public final class MarketplaceService implements AutoCloseable {
    * Returns:
    * - The request ID, including on an idempotent retry.
    * </pre>
+   *
+   * @param s the active buyer session
+   * @param listingId the available listing ID
+   * @param t the proposed price or borrowing dates
+   * @param key the caller's stable retry key for this submission
+   * @return the unique request ID, including when a retry is recognized
+   * @throws IllegalArgumentException if availability, terms or quotas are invalid
    */
   public long propose(Session s, long listingId, Terms t, String key) {
     return db.transaction(
@@ -866,6 +977,12 @@ public final class MarketplaceService implements AutoCloseable {
    * Returns:
    * - The unique deal created from this request.
    * </pre>
+   *
+   * @param s the seller accepting original terms, or buyer accepting a seller counter
+   * @param id the source request ID
+   * @param revision the exact version reviewed in the confirmation
+   * @return the unique deal ID created from the accepted request
+   * @throws IllegalArgumentException if ownership, request state, terms or quotas changed
    */
   public long accept(Session s, long id, long revision) {
     return db.transaction(
@@ -1027,15 +1144,51 @@ public final class MarketplaceService implements AutoCloseable {
         });
   }
 
+  /**
+   * Complete an owned deal or return a borrowed item exactly once.
+   *
+   * <p>An expired loan follows the same catch-up path as the maintenance worker, retaining its
+   * agreed due date as the effective return time.
+   *
+   * @param s the active buyer session
+   * @param id the owned active deal ID
+   * @throws IllegalArgumentException if the session, ownership or active state is invalid
+   */
   public void complete(Session s, long id) {
     db.transaction(
         c -> {
           Row u = user(c, s, "BUYER"), d = one(c, "SELECT * FROM deals WHERE id=?", id);
           require(d.number("buyer_id") == u.number("id"), "Deal is not yours.");
           require(d.is("status", "ACTIVE"), "Deal has already completed or returned.");
-          finish(c, d, false);
+          boolean expiredBorrow = d.is("type", "BORROWED") && d.number("end_at") <= now();
+          if (expiredBorrow) remindBorrow(c, d);
+          finish(c, d, expiredBorrow);
           return null;
         });
+  }
+
+  /**
+   * Persist a due reminder once inside the caller's atomic transaction.
+   *
+   * @param c the transaction connection
+   * @param d the active borrowing deal being processed
+   * @throws Exception if the notification or reminder flag cannot be persisted
+   */
+  private void remindBorrow(Connection c, Row d) throws Exception {
+    if (d.number("reminded") == 0 && d.number("end_at") - now() <= (minBorrow == 5 ? 10 : 86400)) {
+      notify(
+          c,
+          d.number("buyer_id"),
+          "BORROW_REMINDER",
+          "Borrow #"
+              + d.number("id")
+              + " due "
+              + Instant.ofEpochSecond(d.number("end_at"))
+              + (d.number("end_at") <= now() ? " (catch-up)" : ""),
+          d.number("listing_id"),
+          true);
+      execute(c, "UPDATE deals SET reminded=1 WHERE id=?", d.number("id"));
+    }
   }
 
   private void finish(Connection c, Row d, boolean automatic) throws Exception {
@@ -1078,21 +1231,7 @@ public final class MarketplaceService implements AutoCloseable {
     db.transaction(
         c -> {
           for (Row d : query(c, "SELECT * FROM deals WHERE type='BORROWED' AND status='ACTIVE'")) {
-            if (d.number("reminded") == 0
-                && d.number("end_at") - now() <= (minBorrow == 5 ? 10 : 86400)) {
-              notify(
-                  c,
-                  d.number("buyer_id"),
-                  "BORROW_REMINDER",
-                  "Borrow #"
-                      + d.number("id")
-                      + " due "
-                      + Instant.ofEpochSecond(d.number("end_at"))
-                      + (d.number("end_at") <= now() ? " (catch-up)" : ""),
-                  d.number("listing_id"),
-                  true);
-              execute(c, "UPDATE deals SET reminded=1 WHERE id=?", d.number("id"));
-            }
+            remindBorrow(c, d);
             if (d.number("end_at") <= now()) finish(c, d, true);
             else if (d.number("start_at") <= now())
               execute(
@@ -1144,6 +1283,15 @@ public final class MarketplaceService implements AutoCloseable {
         c, "SELECT id FROM threads WHERE listing_id=? AND buyer_id=?", l.number("id"), buyer);
   }
 
+  /**
+   * Open the unique private conversation between a buyer and a listing's seller.
+   *
+   * @param s the active buyer or owning-seller session
+   * @param listingId the accessible listing ID
+   * @param buyerId the existing conversation's buyer when opened by a seller
+   * @return the conversation ID, creating it atomically on a buyer's first entry
+   * @throws IllegalArgumentException if the listing or conversation is not accessible
+   */
   public long openChat(Session s, long listingId, long buyerId) {
     return db.transaction(
         c -> {
@@ -1276,6 +1424,13 @@ public final class MarketplaceService implements AutoCloseable {
         });
   }
 
+  /**
+   * Read only the authenticated recipient's notifications, with urgent entries first.
+   *
+   * @param s the active recipient session
+   * @param archived whether to read the archived rather than current board
+   * @return timestamped notification projections for that recipient
+   */
   public List<Row> notifications(Session s, boolean archived) {
     return db.transaction(
         c -> {
@@ -1288,6 +1443,12 @@ public final class MarketplaceService implements AutoCloseable {
         });
   }
 
+  /**
+   * Count unread current-board notifications for one authenticated recipient.
+   *
+   * @param s the active recipient session
+   * @return the number of unread, unarchived notifications
+   */
   public long unread(Session s) {
     return db.transaction(
         c -> {
@@ -1299,6 +1460,14 @@ public final class MarketplaceService implements AutoCloseable {
         });
   }
 
+  /**
+   * Apply one supported action to an owned notification.
+   *
+   * @param s the active recipient session
+   * @param id the owned notification ID
+   * @param action read, archive, restore or delete
+   * @throws IllegalArgumentException if ownership or the action is invalid
+   */
   public void notificationAction(Session s, long id, String action) {
     db.transaction(
         c -> {
@@ -1317,6 +1486,17 @@ public final class MarketplaceService implements AutoCloseable {
         });
   }
 
+  /**
+   * Submit the buyer's single rating for a completed or returned deal.
+   *
+   * @param s the active owning-buyer session
+   * @param deal the completed or returned deal ID
+   * @param score an integer rating from one to five
+   * @param comment the required written feedback
+   * @param anonymous whether public projections should conceal the buyer identity
+   * @return the created review ID
+   * @throws IllegalArgumentException if the deal, rating or duplicate-review check fails
+   */
   public long review(Session s, long deal, int score, String comment, boolean anonymous) {
     return db.transaction(
         c -> {
@@ -1548,6 +1728,11 @@ public final class MarketplaceService implements AutoCloseable {
    * Returns:
    * - No value; sessions, unresolved requests and audit records change atomically.
    * </pre>
+   *
+   * @param s the active administrator session
+   * @param id the buyer or seller account ID
+   * @param status ACTIVE, DEACTIVATED or the irreversible soft-deletion state DELETED
+   * @throws IllegalArgumentException if the target, state or authority is invalid
    */
   public void accountStatus(Session s, long id, String status) {
     db.transaction(
@@ -1641,6 +1826,15 @@ public final class MarketplaceService implements AutoCloseable {
         });
   }
 
+  /**
+   * Aggregate a seller's timed views, requests and completed deals in a selected date range.
+   *
+   * @param s the active seller session
+   * @param from the inclusive starting timestamp in epoch seconds
+   * @param to the inclusive ending timestamp in epoch seconds
+   * @param weekly true for weekly buckets, or false for monthly buckets
+   * @return period, metric and value projections scoped to the authenticated seller
+   */
   public List<Row> statistics(Session s, long from, long to, boolean weekly) {
     return db.transaction(
         c -> {
@@ -1690,9 +1884,18 @@ public final class MarketplaceService implements AutoCloseable {
           String[] titles = {"Calculus textbook", "Study desk lamp", "Badminton racket"};
           String[] types = {"SELL", "LEND", "GIVEAWAY"};
           String[] photos = {
-            DemoImages.photo("Calculus textbook", new java.awt.Color(47, 85, 151), new java.awt.Color(126, 166, 216)),
-            DemoImages.photo("Study desk lamp", new java.awt.Color(20, 110, 100), new java.awt.Color(120, 200, 180)),
-            DemoImages.photo("Badminton racket", new java.awt.Color(170, 80, 40), new java.awt.Color(240, 170, 90))
+            DemoImages.photo(
+                "Calculus textbook",
+                new java.awt.Color(47, 85, 151),
+                new java.awt.Color(126, 166, 216)),
+            DemoImages.photo(
+                "Study desk lamp",
+                new java.awt.Color(20, 110, 100),
+                new java.awt.Color(120, 200, 180)),
+            DemoImages.photo(
+                "Badminton racket",
+                new java.awt.Color(170, 80, 40),
+                new java.awt.Color(240, 170, 90))
           };
           for (int i = 0; i < 3; i++)
             insert(

@@ -7,8 +7,14 @@ import java.lang.reflect.*;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import javafx.application.Platform;
+import javafx.scene.Node;
+import javafx.scene.Parent;
 import javafx.scene.Scene;
+import javafx.scene.control.Button;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.image.WritableImage;
 import javafx.stage.*;
 import javax.imageio.ImageIO;
@@ -83,8 +89,37 @@ class UiSmokeTest {
                         .findFirst()
                         .orElseThrow();
                 capture(popup.getScene(), dir.resolve("SELLER-editor.png"));
+                Object originalClients = get(app, "aiClients");
+                AtomicInteger attemptedRequests = new AtomicInteger();
+                set(
+                    app,
+                    "aiClients",
+                    (Supplier<AiClient>)
+                        () -> {
+                          attemptedRequests.incrementAndGet();
+                          throw new IllegalStateException(
+                              "Test must never create an AI client after logout.");
+                        });
+                var revoked = service.login("charlie", "SellerDemo!2026", "SELLER");
+                set(app, "session", revoked);
+                service.logout(revoked);
+                Platform.runLater(
+                    () -> {
+                      for (Window window : new ArrayList<>(Window.getWindows()))
+                        if (window != stage && window != popup) window.hide();
+                    });
+                findButton(popup.getScene().getRoot(), "Generate AI suggestion").fire();
+                assertEquals(
+                    0,
+                    attemptedRequests.get(),
+                    "revoked login must stop before creating an HTTP client");
+                set(app, "aiClients", originalClients);
+                set(app, "session", seller);
+                set(app, "me", service.profile(seller));
                 popup.close();
-                assertEquals(before, service.listings(seller, "mine").size(),
+                assertEquals(
+                    before,
+                    service.listings(seller, "mine").size(),
                     "closing an empty editor must not create a draft");
               }
               if (role.equals("ADMIN")) {
@@ -135,6 +170,20 @@ class UiSmokeTest {
     Field f = target.getClass().getDeclaredField(field);
     f.setAccessible(true);
     return f.get(target);
+  }
+
+  private static Button findButton(Node root, String title) {
+    if (root instanceof Button button && button.getText().equals(title)) return button;
+    if (root instanceof ScrollPane pane && pane.getContent() != null) {
+      Button found = findButton(pane.getContent(), title);
+      if (found != null) return found;
+    }
+    if (root instanceof Parent parent)
+      for (Node child : parent.getChildrenUnmodifiable()) {
+        Button found = findButton(child, title);
+        if (found != null) return found;
+      }
+    return null;
   }
 
   private static void set(Object target, String field, Object value) throws Exception {

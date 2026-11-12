@@ -38,3 +38,20 @@ The database is created automatically at `data/marketplace.db` on first launch. 
 ```
 
 The main class is `com.hkust.marketplace.MarketplaceApp`. Start it through Maven `javafx:run` so the JavaFX native libraries are configured automatically.
+
+## Assessment evidence
+
+| Material | Entry point |
+|---|---|
+| Setup, user flows and requirement mapping | [Project guide](PROJECT_GUIDE.md) |
+| Unit tests and overall branch coverage | [Test results](docs/test-results.md) |
+| Manual acceptance procedure | [Acceptance and testing](docs/acceptance-and-testing.md) |
+| API documentation | [JavaDoc](docs/apidocs/index.html), regenerated with `./mvnw.cmd javadoc:javadoc` |
+| Architecture, algorithms, assumptions and highlights | [Supplementary Notes](docs/supplementary-notes.md) |
+| Demonstration sequence | [Demo script](docs/demo-script.md) |
+| AI configuration and factual-review warning | [LLM demo](docs/llm-demo.md) |
+| Corrected defects and regression evidence | [Bug fix notes](docs/bug-fix-notes.md) |
+| Declared task allocation | [Team contribution map](docs/team-contribution.md) |
+| Existing execution screenshots | [Buyer](docs/screenshots/buyer-marketplace.png), [Admin](docs/screenshots/admin-users.png), [Seller editor](docs/screenshots/seller-editor.png) |
+
+The current fixes pass **126/126 tests** with **70.85% overall branch coverage**. AI regression tests use only a localhost provider and dummy credentials. Keep real credentials in the ignored `config.properties`; the example file contains no key. AI text remains editable and must be fact-checked before applying.

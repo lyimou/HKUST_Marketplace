@@ -2,6 +2,7 @@ package com.hkust.marketplace;
 
 import java.awt.Color;
 import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
@@ -15,6 +16,9 @@ import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
 
 final class Exports {
+  private static final Font PDF_FONT = new Font("Dialog", Font.PLAIN, 23);
+  private static final int PDF_TEXT_WIDTH = 1120;
+
   /**
    * Write the freshly authorized, filtered projection to the selected report format.
    *
@@ -45,7 +49,14 @@ final class Exports {
   }
 
   private static String safe(String s) {
-    return s.matches("^[=+@\\-\\t\\r].*") ? "'" + s : s;
+    int offset = 0;
+    while (offset < s.length()) {
+      int codePoint = s.codePointAt(offset);
+      if (codePoint == '\t' || codePoint == '\r' || codePoint == '\n') return "'" + s;
+      if (!Character.isWhitespace(codePoint) && !Character.isSpaceChar(codePoint)) break;
+      offset += Character.charCount(codePoint);
+    }
+    return offset < s.length() && "=+@-".indexOf(s.codePointAt(offset)) >= 0 ? "'" + s : s;
   }
 
   private static void csv(Path path, List<Row> rows, String[] columns) throws IOException {
@@ -113,22 +124,76 @@ final class Exports {
     }
   }
 
+  /**
+   * Wrap text to the actual report width, preserving whitespace and Unicode code points.
+   *
+   * <pre>
+   * Args:
+   * - text: Text whose explicit line breaks must be preserved.
+   * - metrics: Metrics of the font used to draw the report.
+   * - maxWidth: Maximum rendered width of each output line, in pixels.
+   *
+   * Returns:
+   * - Lines that fit the available width, breaking at whitespace when possible.
+   * </pre>
+   *
+   * @param text text to wrap
+   * @param metrics metrics of the report font
+   * @param maxWidth available line width in pixels
+   * @return wrapped lines without discarded characters
+   */
+  static List<String> wrapText(String text, FontMetrics metrics, int maxWidth) {
+    if (maxWidth <= 0) throw new IllegalArgumentException("Report width must be positive.");
+    List<String> lines = new ArrayList<>();
+    for (String paragraph : text.split("\\R", -1)) {
+      if (paragraph.isEmpty()) {
+        lines.add("");
+        continue;
+      }
+      int start = 0;
+      while (start < paragraph.length()) {
+        int end = start;
+        int whitespaceBreak = -1;
+        while (end < paragraph.length()) {
+          int codePoint = paragraph.codePointAt(end);
+          int next = end + Character.charCount(codePoint);
+          if (metrics.stringWidth(paragraph.substring(start, next)) > maxWidth) break;
+          end = next;
+          if (Character.isWhitespace(codePoint) || Character.isSpaceChar(codePoint))
+            whitespaceBreak = end;
+        }
+        if (end == start)
+          throw new IllegalArgumentException("Report width is smaller than one character.");
+        if (end < paragraph.length() && whitespaceBreak > start) end = whitespaceBreak;
+        lines.add(paragraph.substring(start, end));
+        start = end;
+      }
+    }
+    return lines;
+  }
+
   private static void pdf(Path path, String title, List<Row> rows, String[] columns)
       throws IOException {
-    List<String> lines = new ArrayList<>();
-    lines.add(title);
-    lines.add("Generated: " + java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Hong_Kong")));
-    lines.add("Records: " + rows.size());
-    lines.add("");
+    List<String> paragraphs = new ArrayList<>();
+    paragraphs.add(title);
+    paragraphs.add(
+        "Generated: " + java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Hong_Kong")));
+    paragraphs.add("Records: " + rows.size());
+    paragraphs.add("");
     for (Row r : rows) {
       for (String col : columns) {
-        String value = col + ": " + r.text(col);
-        for (String part : value.split("\\R", -1)) {
-          for (int i = 0; i < Math.max(1, part.length()); i += 72)
-            lines.add(part.substring(i, Math.min(i + 72, part.length())));
-        }
+        paragraphs.add(col + ": " + r.text(col));
       }
-      lines.add("------------------------------------------------------------");
+      paragraphs.add("------------------------------------------------------------");
+    }
+    List<String> lines = new ArrayList<>();
+    Graphics2D measurement = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB).createGraphics();
+    try {
+      measurement.setFont(PDF_FONT);
+      for (String paragraph : paragraphs)
+        lines.addAll(wrapText(paragraph, measurement.getFontMetrics(), PDF_TEXT_WIDTH));
+    } finally {
+      measurement.dispose();
     }
     try (PDDocument doc = new PDDocument()) {
       for (int start = 0; start < lines.size(); start += 42) {
@@ -137,7 +202,7 @@ final class Exports {
         g.setColor(Color.WHITE);
         g.fillRect(0, 0, 1240, 1754);
         g.setColor(new Color(20, 40, 65));
-        g.setFont(new Font("Dialog", Font.PLAIN, 23));
+        g.setFont(PDF_FONT);
         g.setRenderingHint(
             RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         for (int i = start; i < Math.min(start + 42, lines.size()); i++)
