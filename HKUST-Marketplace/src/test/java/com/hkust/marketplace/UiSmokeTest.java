@@ -51,6 +51,20 @@ class UiSmokeTest {
               set(app, "me", service.profile(session));
               call(app, "dashboard");
               capture(stage.getScene(), dir.resolve(role + "-dashboard.png"));
+              if (role.equals("BUYER")) {
+                call(app, "browse", "recommendations");
+                call(app, "browse", "favourites");
+                call(app, "browse", "following");
+                call(app, "bookmarks");
+                call(app, "chats");
+              } else if (role.equals("SELLER")) {
+                call(app, "browse", "mine");
+                call(app, "chats");
+              } else {
+                call(app, "browse", "pending");
+                call(app, "browse", "all");
+                call(app, "audit");
+              }
               call(app, "deals", false);
               capture(stage.getScene(), dir.resolve(role + "-deals.png"));
               call(app, "notifications");
@@ -60,6 +74,7 @@ class UiSmokeTest {
               if (role.equals("SELLER")) {
                 call(app, "stats");
                 capture(stage.getScene(), dir.resolve("SELLER-stats.png"));
+                int before = service.listings(seller, "mine").size();
                 call(app, "editor", (Row) null);
                 Stage popup =
                     Window.getWindows().stream()
@@ -68,13 +83,35 @@ class UiSmokeTest {
                         .findFirst()
                         .orElseThrow();
                 capture(popup.getScene(), dir.resolve("SELLER-editor.png"));
-                popup.hide();
+                popup.close();
+                assertEquals(before, service.listings(seller, "mine").size(),
+                    "closing an empty editor must not create a draft");
               }
               if (role.equals("ADMIN")) {
                 call(app, "users");
                 capture(stage.getScene(), dir.resolve("ADMIN-users.png"));
                 call(app, "reports");
                 capture(stage.getScene(), dir.resolve("ADMIN-reports.png"));
+                call(app, "editor", (Row) null);
+                Stage adminEditor =
+                    Window.getWindows().stream()
+                        .filter(w -> w instanceof Stage s && s.getTitle().equals("Listing editor"))
+                        .map(w -> (Stage) w)
+                        .findFirst()
+                        .orElseThrow();
+                capture(adminEditor.getScene(), dir.resolve("ADMIN-editor.png"));
+                adminEditor.close();
+
+                Row existingListing = service.listings(admin, "all").getFirst();
+                call(app, "editor", existingListing);
+                Stage editPopup =
+                    Window.getWindows().stream()
+                        .filter(w -> w instanceof Stage s && s.getTitle().equals("Listing editor"))
+                        .map(w -> (Stage) w)
+                        .findFirst()
+                        .orElseThrow();
+                capture(editPopup.getScene(), dir.resolve("ADMIN-edit-existing.png"));
+                editPopup.close();
               }
               call(app, "reviews", role.equals("ADMIN") ? 0L : sellerId);
               capture(stage.getScene(), dir.resolve(role + "-reviews.png"));

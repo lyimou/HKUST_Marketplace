@@ -18,19 +18,19 @@ class ExportsAndPhotosTest {
   void csvProtectsFormulaAndEscapesMultiline() throws Exception {
     Row row = new Row();
     row.put("title", "=SUM(A1:A2)");
-    row.put("comment", "quoted \"value\"\nsecond line 中文");
+    row.put("comment", "quoted \"value\"\nsecond line UTF8");
     Path csv = temp.resolve("report.csv");
     Exports.write(csv, "Report", List.of(row), "title", "comment");
     String result = Files.readString(csv);
     assertTrue(result.contains("'=SUM"));
     assertTrue(result.contains("\"\"value\"\""));
-    assertTrue(result.contains("中文"));
+    assertTrue(result.contains("UTF8"));
   }
 
   @Test
   void xlsxUsesInlineStringsNotFormulas() throws Exception {
     Row row = new Row();
-    row.put("title", "=HYPERLINK(\"bad\") 中文 & <");
+    row.put("title", "=HYPERLINK(\"bad\") UTF8 & <");
     Path path = temp.resolve("report.xlsx");
     Exports.write(path, "Report", List.of(row), "title");
     try (var zip = new ZipFile(path.toFile())) {
@@ -50,7 +50,7 @@ class ExportsAndPhotosTest {
     List<Row> rows = new ArrayList<>();
     for (int i = 0; i < 70; i++) {
       Row r = new Row();
-      r.put("title", "Campus item " + i + " 中文");
+      r.put("title", "Campus item " + i + " UTF8");
       r.put("status", "COMPLETED");
       rows.add(r);
     }

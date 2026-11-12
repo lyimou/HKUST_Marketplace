@@ -393,7 +393,10 @@ public final class MarketplaceApp extends Application {
                   session = null;
                   login();
                 }));
-    shell.setLeft(new ScrollPane(nav));
+    ScrollPane navScroll = new ScrollPane(nav);
+    navScroll.setFitToWidth(true);
+    navScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+    shell.setLeft(navScroll);
     scene(shell);
     browse(me.is("role", "SELLER") ? "mine" : me.is("role", "ADMIN") ? "pending" : "all");
   }
@@ -418,7 +421,7 @@ public final class MarketplaceApp extends Application {
       node.getChildren().addAll(controls, table);
       table.setPrefHeight(400);
       table.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
-      table.setColumnResizePolicy(TableView.UNCONSTRAINED_RESIZE_POLICY);
+      table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
       table.setPlaceholder(label("No matching records."));
       for (String name : columns) {
         TableColumn<Row, String> col =
@@ -780,8 +783,10 @@ public final class MarketplaceApp extends Application {
                         : l.is("type", "LEND") ? "Borrow" : "Free")),
             label(
                 l.text("seller")
-                    + "  ★ "
-                    + l.text("rating")
+                    + "  "
+                    + (l.text("rating").equals("0") || l.text("rating").equals("0.0")
+                        ? "No ratings"
+                        : "★ " + l.text("rating"))
                     + (l.number("verified") == 1 ? "  · HKUST Verified" : "")),
             label(l.text("category") + " · " + l.text("item_condition")),
             label(l.text("location") + "\nPosted " + date(l.get("posted_at"))),
@@ -1028,7 +1033,7 @@ public final class MarketplaceApp extends Application {
     ComboBox<String> type =
         combo(
             List.of("SELL", "LEND", "GIVEAWAY"), existing == null ? "SELL" : initial.text("type"));
-    type.setDisable(existing != null);
+    type.setDisable(existing != null && !initial.is("status", "DRAFT"));
     TextField title = field(initial.text("title")),
         price =
             field(existing == null ? "0" : MarketplaceService.money(initial.number("price_cents"))),
@@ -1051,8 +1056,39 @@ public final class MarketplaceApp extends Application {
     TextArea description = new TextArea(initial.text("description"));
     description.setWrapText(true);
     description.setPrefRowCount(5);
-    TextField seller = field(existing == null ? "" : initial.text("seller_id"));
-    if (me.is("role", "SELLER")) seller.setText(me.text("id"));
+    boolean adminEditor = me.is("role", "ADMIN");
+    Map<String, Long> sellerIds = new LinkedHashMap<>();
+    if (adminEditor) {
+      for (Row candidate : service.users(session)) {
+        boolean current = existing != null && candidate.number("id") == initial.number("seller_id");
+        if (candidate.is("role", "SELLER") && (candidate.is("status", "ACTIVE") || current)) {
+          String label =
+              candidate.number("id")
+                  + " · "
+                  + candidate.text("username")
+                  + " ("
+                  + candidate.text("full_name")
+                  + ")"
+                  + (candidate.is("status", "ACTIVE") ? "" : " [inactive]");
+          sellerIds.put(label, candidate.number("id"));
+        }
+      }
+    }
+    ComboBox<String> seller = new ComboBox<>(FXCollections.observableArrayList(sellerIds.keySet()));
+    seller.setMaxWidth(Double.MAX_VALUE);
+    if (adminEditor && existing == null && !sellerIds.isEmpty())
+      seller.getSelectionModel().selectFirst();
+    if (adminEditor && existing != null)
+      for (var entry : sellerIds.entrySet())
+        if (entry.getValue() == initial.number("seller_id")) seller.setValue(entry.getKey());
+    Supplier<Long> chosenSeller =
+        () -> {
+          if (!adminEditor) return me.number("id");
+          String key = seller.getValue();
+          if (key == null || !sellerIds.containsKey(key))
+            throw new IllegalArgumentException("Select an active seller.");
+          return sellerIds.get(key);
+        };
     List<String> photos =
         new ArrayList<>(existing == null ? List.of() : MarketplaceService.photos(initial));
     ListView<String> photoList = new ListView<>();
@@ -1070,11 +1106,13 @@ public final class MarketplaceApp extends Application {
         box(
             heading(existing == null ? "Create listing" : "Edit listing #" + identity[0]),
             named("1 · Listing type", type));
-    if (me.is("role", "ADMIN"))
+    if (adminEditor)
       form.getChildren()
           .addAll(
-              named("Seller ID (see Manage users)", seller),
+              named("Seller (active)", seller),
               label("Administrator submissions use the ordinary pending review queue."));
+    if (adminEditor && sellerIds.isEmpty())
+      form.getChildren().add(label("No active seller. Create or reactivate a seller first."));
     VBox priceField = named("Price (HK$)", price),
         durationField = named("Maximum lending duration (seconds; 86400 = 1 day)", duration);
     Runnable typeFields =
@@ -1118,17 +1156,23 @@ public final class MarketplaceApp extends Application {
     Runnable save =
         () -> {
           if (!draft[0]) return;
+          if (identity[0] == 0
+              && title.getText().isBlank()
+              && description.getText().isBlank()
+              && photos.isEmpty()) {
+            saved.setText("Nothing to save yet.");
+            return;
+          }
           identity[0] =
               service.saveListing(
                   session,
                   identity[0],
-                  Long.parseLong(seller.getText()),
+                  chosenSeller.get(),
                   input.get(),
                   false,
                   identity[1]);
           Row row = service.detail(session, identity[0], false);
           identity[1] = row.number("revision");
-          type.setDisable(true);
           saved.setText("Draft #" + identity[0] + " saved at " + LocalTime.now(ZONE).withNano(0));
         };
     PauseTransition debounce = new PauseTransition(Duration.seconds(1));
@@ -1265,7 +1309,7 @@ public final class MarketplaceApp extends Application {
                             service.saveListing(
                                 session,
                                 identity[0],
-                                Long.parseLong(seller.getText()),
+                                chosenSeller.get(),
                                 input.get(),
                                 false,
                                 identity[1]);
@@ -1290,7 +1334,7 @@ public final class MarketplaceApp extends Application {
                       preview.put("photos", new com.google.gson.Gson().toJson(i.photos()));
                       Row owner = me;
                       if (me.is("role", "ADMIN")) {
-                        long ownerId = Long.parseLong(seller.getText());
+                        long ownerId = chosenSeller.get();
                         owner =
                             service.users(session).stream()
                                 .filter(u -> u.number("id") == ownerId && u.is("role", "SELLER"))
@@ -1317,7 +1361,9 @@ public final class MarketplaceApp extends Application {
                                       .mapToLong(r -> r.number("score"))
                                       .average()
                                       .orElse(0)));
-                      preview.put("status", "PREVIEW");
+                      preview.put("status", "LIVE");
+                      if (preview.get("posted_at") == null)
+                        preview.put("posted_at", Instant.now().getEpochSecond());
                       FlowPane allPhotos = new FlowPane(12, 12);
                       for (String photo : i.photos())
                         allPhotos.getChildren().add(image(photo, 330, 220));
@@ -1349,7 +1395,7 @@ public final class MarketplaceApp extends Application {
                         service.saveListing(
                             session,
                             identity[0],
-                            Long.parseLong(seller.getText()),
+                            chosenSeller.get(),
                             input.get(),
                             true,
                             identity[1]);
