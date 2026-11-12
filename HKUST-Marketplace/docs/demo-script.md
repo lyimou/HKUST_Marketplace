@@ -6,7 +6,7 @@
 ## 0. Two minutes before the demo
 
 1. Close old JavaFX / worker processes to avoid SQLite locks.
-2. For a clean environment, back up and rename `data/`; the database is created on the next start. Otherwise use **Load demo data** on the administrator page.
+2. Use a prepared demonstration database, or register the buyer/seller accounts below on a fresh database. Create the sample SELL, LEND and GIVEAWAY listings as seller, then approve them as administrator. There is no administrator demo-import button. Back up data before preparing a clean environment.
 3. Start:
 
 ```powershell
@@ -18,7 +18,7 @@ $env:JAVA_HOME = 'C:\path\to\jdk-21'
 
 | Role | Username | Password |
 |---|---|---|
-| Admin | `admin@ust.hk` | `AdminDemo!2026` |
+| Admin (SUPER_ADMIN) | `admin@ust.hk` | `AdminDemo!2026` |
 | Buyer | `alice` | `BuyerDemo!2026` |
 | Buyer | `bob` | `BuyerDemo!2026` |
 | Seller | `charlie` | `SellerDemo!2026` |
@@ -28,9 +28,9 @@ $env:JAVA_HOME = 'C:\path\to\jdk-21'
 ## 1. Administrator: demo data and review (about 2 minutes)
 
 1. Sign in as **ADMIN**.
-2. Click **Load demo data** → creates alice / bob / charlie and three listings with generated cover images.
+2. Inspect the accounts and listings prepared in step 0. A fresh database initially has only the administrator, so register the other accounts and submit/approve listings through the normal workflow.
 3. Open **Review submissions** and show the empty queue (demo listings are already LIVE).
-4. Switch to **Manage users**: role filter, last login, listing/deal counts.
+4. Switch to **Manage users**: role filter, administrator level, last login, listing/deal counts. If demonstrating multi-admin support, use **Add buyer / seller / admin → ADMIN** to create an ordinary administrator with chosen strong credentials; it uses the same ADMIN login but cannot manage other administrators.
 5. Switch to **All deals**: deal records, OVERDUE filter/highlighting, CSV/XLSX export entry points.
 6. Switch to **Reports**: explain the moderation flow; if data exists, demonstrate uphold/dismiss.
 
@@ -43,7 +43,7 @@ $env:JAVA_HOME = 'C:\path\to\jdk-21'
    - On success, read the visible factual-review warning, remove any unsupported claims in the editable suggestion window, then **Apply to description**.
    - On HTTP 429/timeout, explain the free-model rate limit and use `glm-4.5-flash` or the manual description; do not block the demo.
 5. **Preview as buyer**: show the buyer-style card (must be LIVE/available, not grey PREVIEW).
-6. **Submit for review** → confirm; return to My listings and show PENDING.
+6. **Submit for review** → confirm; return to My listings and show PENDING at the top of the default order. Point out the selected navigation page highlight.
 7. Sign in as **ADMIN** → Review submissions → **View as buyer / details** to inspect all photos and the description → **Approve selected**.
 8. Return to SELLER → show the approval notification and LIVE status in My listings.
 
@@ -66,7 +66,7 @@ $env:JAVA_HOME = 'C:\path\to\jdk-21'
 
 ## 5. Lending and giveaway (about 1 minute, optional)
 
-- **LEND**: buyer **Borrow request** with a start two minutes in the future and a 5–30 second demo duration; seller accepts; show RESERVED → LENT → automatic RETURNED and the due reminder.
+- **LEND**: seller specifies a maximum such as **7 Days + 0 Hours** (submission requires 2 hours–30 days in both modes; incomplete drafts remain saveable). Buyer **Borrow request** shows that listing's maximum and the separate five-second testing minimum; change the start to show the dynamic latest-end hint, then submit a five-second request starting two minutes in the future. Seller accepts; show RESERVED → LENT → automatic RETURNED and the due reminder.
 - **GIVEAWAY**: buyer **Claim giveaway**; the listing immediately becomes RESERVED; seller accepts → GIVEN. Explain that a second concurrent claim fails.
 
 ## 6. Notifications, profile and statistics (about 1 minute)
@@ -74,6 +74,7 @@ $env:JAVA_HOME = 'C:\path\to\jdk-21'
 - Notification board: unread badge, urgent items first, archive/restore, delete.
 - Manage profile: a profile change requires the current password; changing the password logs the user out (demonstrate once).
 - Seller Statistics: views/requests/completed trends, bar/pie charts, PDF/XLSX export.
+- Open a long message if available: the shared dialog can be resized, scrolled and copied. A removed favourite cannot receive a new report; a public SOLD/GIVEN item's details still offer reporting.
 
 ## 7. Fallbacks
 
@@ -83,7 +84,7 @@ $env:JAVA_HOME = 'C:\path\to\jdk-21'
 | Database busy | Close other JavaFX/worker processes; wait 15 seconds and retry |
 | Login fails | Check the selected role and whether the account is deactivated |
 | Too many table columns | Resize columns; prioritise title/status/price during the demo |
-| Demo data already exists | **Load demo data** runs only once; reset `data/` following the README if needed |
+| Sample accounts do not exist | Register them or add buyer/seller accounts in Manage users; existing screenshot fixtures are not automatically imported |
 
 ## 8. Talking points (grading criteria)
 
@@ -92,4 +93,4 @@ $env:JAVA_HOME = 'C:\path\to\jdk-21'
 - Passwords use PBKDF2 with a random salt; a password change revokes every session.
 - Notifications catch up after offline periods / restart (worker).
 - Soft deletion keeps deals and chats; takedown notifications go only to affected buyers with unresolved requests.
-- Tests: 126/126 passing; overall branch coverage 70.85% (see `docs/test-results.md`). The new AI regression cases use localhost mocks, so routine testing does not spend provider quota.
+- Tests: 213/213 passing; overall branch coverage 76.10% (see `docs/test-results.md`). The AI regression cases use localhost mocks, so routine testing does not spend provider quota.

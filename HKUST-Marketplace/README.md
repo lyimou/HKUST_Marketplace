@@ -16,13 +16,7 @@ A complete campus marketplace course project built with **Java 21, JavaFX, Maven
 
 Seeded administrator: `admin@ust.hk` / `AdminDemo!2026`.
 
-After signing in as administrator, click **Load demo data** to create these accounts and three listings:
-
-| Role | Username | Password |
-|---|---|---|
-| BUYER | alice | BuyerDemo!2026 |
-| BUYER | bob | BuyerDemo!2026 |
-| SELLER | charlie | SellerDemo!2026 |
+A fresh database contains only the seeded administrator. Use **Create buyer / seller account** to register, or let the administrator add buyer/seller accounts. Sellers submit listings and administrators approve them before they appear publicly. The administrator workspace has no demo-data import button. Accounts shown in automated screenshots are isolated test fixtures, not accounts automatically added to a new installation.
 
 The database is created automatically at `data/marketplace.db` on first launch. The LLM is optional: all other marketplace features work without a key.
 
@@ -51,7 +45,10 @@ The main class is `com.hkust.marketplace.MarketplaceApp`. Start it through Maven
 | Demonstration sequence | [Demo script](docs/demo-script.md) |
 | AI configuration and factual-review warning | [LLM demo](docs/llm-demo.md) |
 | Corrected defects and regression evidence | [Bug fix notes](docs/bug-fix-notes.md) |
+| Requested interface changes and rationale | [UI revision notes](docs/ui-revision-notes.md) |
+| Borrowing, reporting, navigation and multi-admin revisions | [Interface and permission revisions](docs/interface-and-permission-revisions.md) |
+| Buyer/seller information and historical message cleanup | [Presentation cleanup](docs/presentation-cleanup.md) |
 | Declared task allocation | [Team contribution map](docs/team-contribution.md) |
 | Existing execution screenshots | [Buyer](docs/screenshots/buyer-marketplace.png), [Admin](docs/screenshots/admin-users.png), [Seller editor](docs/screenshots/seller-editor.png) |
 
-The current fixes pass **126/126 tests** with **70.85% overall branch coverage**. AI regression tests use only a localhost provider and dummy credentials. Keep real credentials in the ignored `config.properties`; the example file contains no key. AI text remains editable and must be fact-checked before applying.
+The current fixes pass **213/213 tests** with **76.10% overall branch coverage**. AI regression tests use only a localhost provider and dummy credentials. Sentiment classification accepts only a complete canonical label after limited formatting normalization; explanations are rejected. Keep real credentials in the ignored `config.properties`; the example file contains no key. AI text remains editable and must be fact-checked before applying.

@@ -157,7 +157,10 @@ class AiClientTest {
         assertThrows(
             IllegalArgumentException.class, () -> client(configuration()).generate("facts"));
     assertTrue(error.getMessage().contains("invalid response"));
-    assertTrue(error.getMessage().contains("choices[0].message.content"));
+    assertTrue(error.getMessage().contains("draft is unchanged"));
+    assertFalse(error.getMessage().contains("choices[0].message.content"));
+    assertFalse(error.getMessage().contains("LLM_"));
+    assertEquals(1, requests.get());
     assertNull(error.getCause(), "Do not expose a parser exception containing the provider body.");
   }
 
@@ -226,6 +229,8 @@ class AiClientTest {
     IllegalArgumentException error =
         assertThrows(IllegalArgumentException.class, () -> client(values).generate("facts"));
     assertTrue(error.getMessage().contains("AI is not configured"));
+    assertTrue(error.getMessage().contains("PROJECT_GUIDE.md"));
+    assertFalse(error.getMessage().contains("LLM_"));
     assertEquals(0, requests.get());
   }
 
@@ -307,7 +312,10 @@ class AiClientTest {
               () ->
                   new AiClient(
                       path, Map.of(), HttpClient.newHttpClient(), Duration.ofSeconds(3), true));
-      assertEquals("Cannot load AI configuration.", error.getMessage());
+      assertTrue(error.getMessage().startsWith("Cannot load AI settings."));
+      assertTrue(error.getMessage().contains("PROJECT_GUIDE.md"));
+      assertFalse(error.getMessage().contains("LLM_"));
+      assertFalse(error.getMessage().contains(path.toString()));
       assertNull(error.getCause());
     }
   }
@@ -329,7 +337,9 @@ class AiClientTest {
     values.setProperty("LLM_BASE_URL", baseUrl);
     IllegalArgumentException error =
         assertThrows(IllegalArgumentException.class, () -> client(values).generate("facts"));
-    assertTrue(error.getMessage().startsWith("LLM_BASE_URL"));
+    assertTrue(error.getMessage().startsWith("AI service address"));
+    assertTrue(error.getMessage().contains("PROJECT_GUIDE.md"));
+    assertFalse(error.getMessage().contains("LLM_BASE_URL"));
     assertFalse(error.getMessage().contains("secret"));
     assertEquals(0, requests.get());
   }
@@ -361,19 +371,30 @@ class AiClientTest {
   }
 
   @ParameterizedTest
-  @CsvSource({"Positive.,positive", "**negative**,negative", "`NEUTRAL`,neutral"})
+  @CsvSource({
+    "Positive.,positive",
+    "**negative**,negative",
+    "`NEUTRAL`,neutral",
+    "positive,positive",
+    "neutral,neutral",
+    "negative,negative",
+    "(positive),positive"
+  })
   void normalizesWrappedLabels(String response, String expected) {
     assertEquals(expected, AiClient.normalizeSentiment(response));
   }
 
   @Test
-  void acceptsClearSingleLabelExplanations() {
-    assertEquals(
-        "positive", AiClient.normalizeSentiment("Positive. The buyer praised the seller."));
-    assertEquals(
-        "neutral", AiClient.normalizeSentiment("The sentiment is neutral: factual feedback."));
-    assertEquals("negative", AiClient.normalizeSentiment("Negative. The seller did not arrive."));
-    assertEquals("positive", AiClient.normalizeSentiment("  (positive)\n"));
+  void normalizesWhitespaceAndCaseIndependentlyOfDefaultLocale() {
+    Locale previous = Locale.getDefault();
+    try {
+      Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+      assertEquals("positive", AiClient.normalizeSentiment("  (POSITIVE)\n"));
+      assertEquals("neutral", AiClient.normalizeSentiment("```\nNEUTRAL\n```"));
+      assertEquals("negative", AiClient.normalizeSentiment("\t**NEGATIVE**\r\n"));
+    } finally {
+      Locale.setDefault(previous);
+    }
   }
 
   @ParameterizedTest
@@ -391,7 +412,32 @@ class AiClientTest {
         "This is not a positive review.",
         "non-negative",
         "positive is not appropriate",
-        "positive? no"
+        "positive? no",
+        "not necessarily positive",
+        "not necessarily neutral",
+        "not necessarily negative",
+        "not sure whether positive",
+        "not sure whether neutral",
+        "not sure whether negative",
+        "not clear whether the review is positive",
+        "not clear whether the review is neutral",
+        "not clear whether the review is negative",
+        "Positive. The buyer praised the seller.",
+        "The sentiment is neutral: factual feedback.",
+        "Negative. The seller did not arrive.",
+        "maybe positive",
+        "possibly neutral",
+        "uncertain whether negative",
+        "positive but I am unsure",
+        "positive without a doubt",
+        "positive, definitely",
+        "sentiment: negative",
+        "!positive",
+        "¬negative",
+        "positive +",
+        "posit ive",
+        "positive1",
+        "positive中文"
       })
   void rejectsMissingMultipleAndNegatedLabels(String text) {
     IllegalArgumentException error =

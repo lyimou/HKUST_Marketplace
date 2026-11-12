@@ -17,11 +17,16 @@ HKUST-Marketplace/
 ├─ docs/
 │  ├─ acceptance-and-testing.md
 │  ├─ test-results.md
+│  ├─ ui-revision-notes.md
+│  ├─ interface-and-permission-revisions.md
+│  ├─ presentation-cleanup.md
 │  ├─ demo-script.md
 │  ├─ llm-demo.md
 │  └─ screenshots/
 ├─ src/main/java/com/hkust/marketplace/
 │  ├─ MarketplaceApp.java         JavaFX UI for all three roles and shared components
+│  ├─ ConversationPane.java       Conversation history, message bubbles and composer
+│  ├─ MessagePresentation.java    Readable retained system notices and borrowing snapshots
 │  ├─ MarketplaceService.java     Authenticated, ownership-checked application API
 │  ├─ Database.java               SQLite connections, prepared SQL, atomic transactions
 │  ├─ Row.java                    Query projection and conversion helpers
@@ -37,7 +42,16 @@ HKUST-Marketplace/
 └─ src/test/java/com/hkust/marketplace/
    ├─ MarketplaceServiceTest.java
    ├─ MarketplaceCoverageTest.java
+   ├─ MarketplaceAppRegressionTest.java
+   ├─ MarketplacePolicyRegressionTest.java
+   ├─ AiClientTest.java
+   ├─ BorrowReturnRegressionTest.java
+   ├─ ConversationPaneTest.java
+   ├─ DisplayAndExportTest.java
    ├─ ExportsAndPhotosTest.java
+   ├─ ExportsRegressionTest.java
+   ├─ NotificationContextTest.java
+   ├─ MessagePresentationTest.java
    └─ UiSmokeTest.java
 ```
 
@@ -68,7 +82,7 @@ The first run downloads Maven and the JavaFX, SQLite JDBC, JUnit and PDFBox depe
 
 ### Demo data and accounts
 
-The first launch creates only an administrator. The password is stored as a hash, never as plaintext.
+The first launch creates only an administrator with SUPER_ADMIN authority. Both administrator levels use the ADMIN login role. The password is stored as a hash, never as plaintext.
 
 | Role | Username | Initial password |
 |---|---|---|
@@ -76,15 +90,11 @@ The first launch creates only an administrator. The password is stored as a hash
 
 The role selected on the login screen must match the stored account role. A buyer credential cannot enter the seller or admin workspace. There is no public administrator registration.
 
-For a demonstration, sign in as administrator and click **Load demo data**, then confirm. This creates:
+Register buyer and seller accounts from **Create buyer / seller account**, or add them through the administrator's **Manage users** page. Sellers create their own listings and submit them for review; approval makes a listing public. There is no **Load demo data** button in the administrator workspace.
 
-| Role | Username | Password | Data |
-|---|---|---|---|
-| BUYER | alice | BuyerDemo!2026 | Ready to make requests |
-| BUYER | bob | BuyerDemo!2026 | Useful for concurrent-claim tests |
-| SELLER | charlie | SellerDemo!2026 | One sale, one lend and one giveaway listing |
+The super administrator can also choose ADMIN under **Manage users → Add buyer / seller / admin** and create ordinary administrator accounts with their own credentials. Ordinary administrators manage buyer/seller accounts; only SUPER_ADMIN can manage other ordinary administrators. An existing database automatically gains `admin_level`, with its first active administrator promoted once and no password reset. See [the hierarchy and migration notes](docs/interface-and-permission-revisions.md).
 
-Demo data is imported only once and never overwrites existing accounts. You can also use **Create buyer / seller account** on the login page. The three demo listings are already LIVE and include generated cover images; newly submitted or administrator-created listings still go through normal review.
+The `alice`, `bob` and `charlie` accounts used by automated screenshots are isolated test fixtures. A fresh user database does not create them automatically; existing databases keep their existing accounts.
 
 ## 3. Recommended demonstration flow
 
@@ -92,7 +102,7 @@ Demo data is imported only once and never overwrites existing accounts. You can 
 
 1. Sign in as SELLER and open **Create listing**.
 2. Choose SELL / LEND / GIVEAWAY first.
-3. Fill in the name, primary category, optional secondary category, condition, description and meet-up location. For SELL enter a price in HKD; for LEND enter the maximum lending duration in seconds (`86400` = one day).
+3. Fill in the name, primary category, optional secondary category, condition, description and meet-up location. For SELL enter a price in HKD; for LEND enter the maximum lending duration using separate **Days** and **Hours** fields (for example 7 days and 4 hours). Days are whole numbers; hours are from 0 to less than 24 and can be fractional. Submission and edits to submitted listings require 2 hours to 30 days, independently of the buyer's five-second testing minimum; partial drafts can still be saved. This seller floor is an application default, not a separate literal requirement in the PDF. Existing second-based limits are displayed without automatically rewriting them; a saved maximum below 2 hours must be corrected before submission or a fully validated edit.
 4. Choose up to six JPG/PNG photos, each at most 5 MiB and 25 megapixels. Select a photo and click **Use selected as cover**.
 5. Drafts auto-save to SQLite about one second after a change. Closing the window also tries to save. An empty editor does not create a draft. Reopen a DRAFT from **My listings** with **Edit selected**.
 6. Use **Preview as buyer** to see the shared buyer card. **Submit for review** changes the status to PENDING.
@@ -102,21 +112,25 @@ Demo data is imported only once and never overwrites existing accounts. You can 
 
 Sellers may edit or delete only their own DRAFT, PENDING, or unoccupied LIVE listings. Rejected listings keep the reason; create a new draft to republish. Editing LIVE content returns it to PENDING so the changed content cannot bypass review, and cancels existing open requests. Reserved, sold, lent and given listings cannot be edited or deleted by the seller.
 
+My listings defaults to PENDING submissions first. The table still permits its usual column sorting and filters, while omitting the seller's own repeated name and username.
+
 ### 3.2 Buyer browses and buys
 
 1. Sign in as BUYER and open **Marketplace**. Search by title/seller; filter by category (including secondary category), type, price, condition and meet-up location.
 2. **Quick preview** does not increase the view count. **Open details** increases it once per successful opening. Seller/admin previews do not increase it.
-3. The detail view shows all photos, description, status, seller average rating, the admin-verified HKUST badge, report and favourite controls.
+3. The detail view shows all photos, description, status, seller average rating, the admin-verified HKUST badge, report and favourite controls. It displays the title/cover once and omits empty optional labels; maximum lending duration appears only for LEND items.
 4. For a SELL listing, click **Make offer**, enter a price, and confirm the item, amount and meet-up location. The request appears in **My deals & requests**.
 5. The seller uses **Incoming requests** to accept, decline or counter. The seller can accept only the buyer's original PENDING request; a seller cannot accept their own counter.
 6. The buyer may accept the latest counter or **Withdraw / decline counter**. The system rechecks request revision, listing availability and quotas; stale counters cannot be accepted.
 7. After acceptance the listing becomes SOLD and an ACTIVE/BOUGHT deal is created. Other open requests are cancelled. The buyer clicks **Complete / self-return**, confirms receipt, then submits a 1–5 star review.
 
+Buyer/seller confirmations identify the item and other party rather than a request ID. Sale confirmations show the price, borrowing confirmations show dates/duration, and giveaways show free collection. Transaction tables show the other party instead of repeating the current account; administrator records still retain both parties.
+
 ### 3.3 Lending and automatic return
 
 1. For a LEND listing, choose **Borrow request**. Dates use `yyyy-MM-dd HH:mm:ss`; all UI times are Hong Kong time.
-2. The default course demo mode uses a **5-second minimum**. The start time defaults to about two minutes in the future so the other role can accept it; adjust the times for your pace.
-3. The maximum is 30 days and cannot exceed the listing's declared maximum lending duration. Normal mode uses a 2-hour minimum:
+2. The default course demo mode uses a **5-second buyer request minimum**. This does not lower the seller's maximum-duration validation. For example, a seller's 7-day maximum permits a five-second test request. The start time defaults to about two minutes in the future so the other role can accept it; adjust the times for your pace.
+3. The proposal shows the selected listing's actual maximum, bounded by 30 days, and updates a latest-end hint when the start is edited. Fresh limits are checked again before confirmation. Normal mode uses a 2-hour request minimum:
 
 ```powershell
 .\mvnw.cmd '-Dmarketplace.testMode=false' javafx:run
@@ -143,7 +157,7 @@ The background task runs every second and does not depend on the buyer being log
 - Text messages, formal offers and every counter snapshot are retained. Changing the current price does not rewrite old chat content.
 - Use the conversation search box to find retained messages; click **Refresh** to fetch new messages. New messages create notifications. This is local SQLite polling, not WebSocket chat.
 - Favourites appear under **My favourites**; category bookmarks under **Category bookmarks**; followed sellers' listings appear in **Following feed**.
-- Removed/favourited listings retain their history and can be un-favourited, but cannot start new transactions.
+- Removed/favourited listings retain their history and can be un-favourited, but cannot start new transactions or receive new listing reports.
 - **Recommendations** ranks by the PDF-permitted request/popularity count and does not require an LLM key.
 
 ## 4. Other pages and operations
@@ -158,7 +172,11 @@ Tables support full-field search, category/status/seller filters, date ranges an
 - Administrator deal records: CSV / XLSX, including borrow due dates, an OVERDUE filter and red highlighting.
 - Seller statistics: PDF / XLSX for the selected period and metrics.
 
-Exports re-run the authenticated query for the current session and apply the current filters; they do not reuse stale rows. CSV is UTF-8 with a BOM, handles quotes/newlines and prefixes formula-injection characters. XLSX is a real Office Open XML ZIP package and writes text cells as inline strings, not formulas. PDF uses paginated image rendering so Chinese and English characters render with system fonts; PDF text is not selectable/searchable. Install the relevant font or use CSV/XLSX if a character is missing.
+Exports re-run the authenticated query for the current session and apply the current filters; they do not reuse stale rows. CSV is UTF-8 with a BOM and handles quotes/newlines. Its conservative formula protection adds an apostrophe for dangerous prefixes and leading TAB/CR/LF, even for ordinary text beginning with those control characters, so it does not guarantee an exact text round-trip. XLSX is a real Office Open XML ZIP package and writes inline text cells without this added CSV prefix, preserving that whitespace.
+
+Report headings describe the selected filters without empty search fragments or `null` dates. Seller statistics use the period chosen on the statistics page. Only the visible role-appropriate fields are exported.
+
+PDF uses paginated image rendering with the logical `Dialog` font and host-installed font mappings. Text wraps to measured width and is not selectable/searchable. Cross-platform CJK/emoji glyph support has not been verified; Unicode reconstruction and width/margin tests do not establish correct glyph rendering. Install a suitable font or use CSV/XLSX if a character is missing.
 
 History includes deals-per-month and category charts plus badges for 1, 10 and 25 completed deals. Seller statistics use timed view logs, request creation times and deal completion times; they support weekly/monthly trends, bar and pie charts, and persist the chosen metrics in the database. Average rating shows N/A when there are no reviews.
 
@@ -166,13 +184,21 @@ History includes deals-per-month and category charts plus badges for 1, 10 and 2
 
 Only the buyer of a COMPLETED or RETURNED deal may review, and each deal allows at most one review. A public anonymous review hides the buyer identity but remains traceable in the database and to administrators; other users see only the public projection. Hidden reviews do not count toward the public average. Each buyer may mark a review helpful once and cannot vote for their own review.
 
+Buyer/seller review tables omit raw hidden/anonymous flags. Anonymous is already shown as the author label; ordinary users do not need the moderation flag. The seller column/filter is also omitted when the page concerns only one selected seller.
+
 Sellers can choose and edit reply templates, reply to reviews or report a review. The reply notification goes to the real buyer even when the review is anonymous. Sellers cannot hide reviews themselves. An administrator hiding a review in **Seller ratings** must provide a reason. **Reports** lets an administrator inspect the target, record a resolution and uphold or dismiss the report.
 
 A report does not automatically remove a listing. Upholding a report applies the appropriate removal/hide action; dismissing it records the outcome. Resolving the same report twice is rejected.
 
+The Report listing button and service reject removed/deleted or otherwise nonpublic targets, even if a buyer saved the item as a favourite before removal. Authorized historical details and chats remain readable. Public SOLD/GIVEN listings can still be reported from details, including details reopened from My deals. The specification does not define a reporting deadline, so the application does not add one.
+
 ### Notifications and profiles
 
-All three roles share the notification and profile components. Notifications have a time, category, urgency flag and unread state; urgent items sort first. Category/date/priority search, read, archive, restore and delete are supported. The unread badge refreshes every three seconds.
+All three roles share the notification and profile components. Date filters and their calendar popups use English; stored timestamps remain in the same time zone. Notifications have a time, category, readable related context, urgency flag and unread state; urgent items sort first. Urgent/read flags display Yes/No, while notification IDs and raw reference IDs are hidden. The internal reference is retained for historical context. Category/date/priority search, read, archive, restore and delete are supported. The unread badge refreshes every three seconds.
+
+Buyer/seller notification text also avoids system deal, conversation and report numbers, including recognized notices saved before this revision. Original message text remains stored; the UI uses a separate readable projection. Formal borrow messages and reminders display Hong Kong dates, while ordinary user text and numbers are preserved. See [presentation cleanup](docs/presentation-cleanup.md) for scope and retained-history behavior.
+
+The current navigation page has a shared visual highlight for buyer, seller and admin. Information, error and confirmation dialogs show their full message in a resizable, wrapped, scrollable text area; select text to copy it.
 
 Changing the full name, seller bio/meet-up locations, avatar or password requires the current password. A successful password change revokes every session for that account and returns to the login page. Avatars are optional and accept JPG/PNG with size and pixel validation.
 
@@ -180,8 +206,8 @@ Password rules follow G2 exactly: **12–128 characters, at least one ASCII uppe
 
 ### Administrator accounts and listings
 
-- **Manage users** allows adding buyers/sellers, editing names and the seller HKUST-verified flag, bulk deactivate/reactivate/delete, and viewing last login plus listing/deal counts.
-- The project uses a single administrator and does not expose creation/management of other administrators; the PDF multi-admin hierarchy is an optional extension.
+- **Manage users** allows adding buyers/sellers, editing names and the seller HKUST-verified flag, bulk deactivate/reactivate/delete, and viewing role, administrator level, last login and listing/deal counts.
+- The seeded administrator is SUPER_ADMIN and can create/manage other ordinary ADMIN accounts through the same page. Ordinary administrators cannot manage other administrators. Self-management and changes to SUPER_ADMIN accounts are rejected here; use Manage profile for one's own name/password. The application does not expose promotion/demotion or creation of further SUPER_ADMIN accounts, preventing management cycles and preserving top-level access.
 - Deactivation/deletion revokes sessions, blocks new transactions and cancels unaccepted requests. A seller's listings disappear from public browsing. Deletion is an irreversible soft delete: identity, accepted deals, chats and dates remain.
 - Administrators may create a listing for a seller; it still goes to PENDING and can be reviewed by the same administrator.
 - Administrators may edit any listing status, bulk-change meet-up locations, and bulk delete/take down with a reason. Accepted seller, type, price/dates and chat participants are never rewritten by an edit.
@@ -211,8 +237,8 @@ You can also set the same names as environment variables; environment variables 
 - The create-listing page supports short / medium / detailed descriptions.
 - The request contains the item name, category, condition and seller-provided description facts; private chat, account credentials and other users' personal data are not sent. Photos are not uploaded to the LLM.
 - Generated text opens in a separate editable suggestion window. **Apply to description** is required; the listing is never submitted automatically.
-- The seller review page can classify a selected review as positive / neutral / negative and stores the result; charts distinguish analysed results from Unavailable.
-- Missing configuration, network errors, HTTP errors and invalid responses produce explicit feedback; the draft is preserved. Description editing and review viewing remain available.
+- The seller review page can classify a selected review as positive / neutral / negative and stores the result; charts distinguish analysed results from Unavailable. Normalization is case-insensitive and permits only surrounding single/double quotes, Markdown asterisks/backticks, parentheses and trailing periods. The entire remaining response must equal one of those three labels. Other symbols, explanations, negation, uncertainty and multiple labels are rejected, keeping the existing label unchanged.
+- Missing configuration, network errors, HTTP errors and invalid responses produce explicit feedback; the draft is preserved. The primary message avoids configuration constant names and internal JSON paths; setup problems refer to this guide instead. Description editing and review viewing remain available.
 - The delivered environment does not make paid provider requests without a key. Real provider connectivity and the demo model are documented in [docs/llm-demo.md](docs/llm-demo.md).
 
 ## 6. Database, service boundary and concurrency
@@ -265,7 +291,7 @@ Back up the database by closing the UI and worker and copying the whole `data` d
 | UC-20 Seller Stats | Timed logs, weekly/monthly charts, saved metrics, PDF/XLSX |
 | UC-21 Handle Reviews | Reply templates, report, real AI sentiment and analytics |
 | UC-22 Approval | Full content, search, approve/reject, reason, bulk, notification |
-| UC-23 Manage Users | Add/edit/deactivate/reactivate/soft-delete, bulk, activity counts; single admin |
+| UC-23 Manage Users | Add/edit/deactivate/reactivate/soft-delete, bulk, activity counts; SUPER_ADMIN management of ordinary admins |
 | UC-24 All Listings | Create for seller in PENDING, edit, bulk location/delete, versions, affected-user notices |
 | UC-25 Listing Reports | Investigate, uphold/remove, dismiss, resolution and duplicate handling |
 | UC-26 Seller Ratings | User/score/date filters, internal anonymity trace, hide and report resolution |
@@ -278,9 +304,11 @@ Back up the database by closing the UI and worker and copying the whole `data` d
 .\mvnw.cmd '-Dmarketplace.uiTest=true' verify
 ```
 
-Tests use JUnit 5 and temporary SQLite files, so they never touch the demo database. The UI render test requires a desktop session and is opt-in. Results are in `target/surefire-reports/`; JaCoCo HTML is at `target/site/jacoco/index.html`. UI snapshots are in `target/ui-smoke/`. See [docs/test-results.md](docs/test-results.md) for the current 126-test result and branch coverage.
+Tests use JUnit 5 and temporary SQLite files, so they never touch the demo database. The UI render test requires a desktop session and is opt-in. Results are in `target/surefire-reports/`; JaCoCo HTML is at `target/site/jacoco/index.html`. UI snapshots are in `target/ui-smoke/`. See [docs/test-results.md](docs/test-results.md) for the current test counts and branch coverage.
 
-The submission ZIP contains source, the Maven Wrapper, `pom.xml`, the blank configuration example, and Markdown documentation. It excludes `data`, real `config.properties`, IDE caches and Maven dependencies. The database is created on the grader's first run.
+The smoke test fires the real Generate button after session revocation and verifies that no AI client is created. Successful generation/editing/Apply, the sentiment button flow and export through the native FileChooser are not fully tested end to end. Direct session-helper regression tests cover authorization at the final action boundary; use [the manual acceptance sequence](docs/acceptance-and-testing.md) to rehearse the remaining UI paths.
+
+The submission ZIP should contain source, the Maven Wrapper, `pom.xml`, the blank configuration example, and Markdown documentation. Exclude `data`, real `config.properties`, IDE caches and Maven dependencies. The database is created on the grader's first run.
 
 ## 9. FAQ
 

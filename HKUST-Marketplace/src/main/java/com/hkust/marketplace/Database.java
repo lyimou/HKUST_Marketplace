@@ -24,9 +24,43 @@ final class Database {
                     .readAllBytes(),
                 java.nio.charset.StandardCharsets.UTF_8);
         for (String sql : schema.split(";")) if (!sql.isBlank()) s.execute(sql);
+        migrateAdminLevel(c);
       }
     } catch (Exception e) {
       throw new IllegalStateException("Cannot initialize database", e);
+    }
+  }
+
+  /**
+   * Add administrator hierarchy once while retaining accounts and existing credentials.
+   *
+   * <pre>
+   * Args:
+   * - connection: The initialized database connection, outside another transaction.
+   *
+   * Returns:
+   * - No value; a legacy database gains the hierarchy column and its first active
+   *   administrator becomes the super administrator. Reopening never promotes new accounts.
+   * </pre>
+   */
+  private void migrateAdminLevel(Connection connection) throws SQLException {
+    try (Statement statement = connection.createStatement()) {
+      statement.execute("BEGIN IMMEDIATE");
+      try {
+        boolean present =
+            query(connection, "PRAGMA table_info(users)").stream()
+                .anyMatch(column -> column.is("name", "admin_level"));
+        if (!present) {
+          statement.execute(
+              "ALTER TABLE users ADD COLUMN admin_level TEXT NOT NULL DEFAULT 'ADMIN' CHECK(admin_level IN ('ADMIN','SUPER_ADMIN'))");
+          statement.execute(
+              "UPDATE users SET admin_level='SUPER_ADMIN' WHERE id=(SELECT id FROM users WHERE role='ADMIN' ORDER BY CASE WHEN status='ACTIVE' THEN 0 ELSE 1 END,id LIMIT 1)");
+        }
+        statement.execute("COMMIT");
+      } catch (SQLException | RuntimeException error) {
+        statement.execute("ROLLBACK");
+        throw error;
+      }
     }
   }
 

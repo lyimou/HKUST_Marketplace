@@ -4,6 +4,8 @@
 .sidebar { -fx-background-color: #e5edf5; -fx-spacing: 10; }
 .sidebar .button { -fx-max-width: infinity; -fx-alignment: center-left; -fx-background-color: transparent; -fx-text-fill: #173e62; -fx-padding: 10 12; }
 .sidebar .button:hover { -fx-background-color: #d1dfed; }
+.sidebar .navigation-button:current-page, .sidebar .navigation-button:current-page:hover { -fx-background-color: #173e62; -fx-text-fill: white; -fx-font-weight: bold; -fx-border-color: #e6b65c; -fx-border-width: 0 0 0 4; -fx-border-radius: 6; }
+.dialog-message { -fx-font-size: 13px; -fx-background-color: white; }
 .button { -fx-background-color: #e3ebf3; -fx-text-fill: #173e62; -fx-background-radius: 7; -fx-padding: 9 15; -fx-cursor: hand; }
 .button:hover { -fx-background-color: #cbddeb; }
 .primary { -fx-background-color: #064f7b; -fx-text-fill: white; }
@@ -19,3 +21,15 @@
 .table-row-cell:selected { -fx-background-color: #bed9ee; }
 .table-row-cell:selected .text { -fx-fill: #153b5f; }
 .chart { -fx-background-color: white; -fx-padding: 12; }
+.conversation-pane { -fx-padding: 4; }
+.conversation-history { -fx-background-color: #f2f5f8; }
+.conversation-selector { -fx-background-color: white; -fx-border-color: #dce5ee; }
+.conversation-selector .list-cell { -fx-padding: 14 12; -fx-font-size: 13px; }
+.conversation-selector .list-cell:selected { -fx-background-color: #d5e6f3; -fx-text-fill: #153b5f; }
+.message-bubble { -fx-background-radius: 14; -fx-min-width: 120; }
+.message-incoming { -fx-background-color: white; -fx-border-color: #dce5ee; -fx-border-radius: 14; }
+.message-outgoing { -fx-background-color: #d5eaf8; }
+.message-proposal { -fx-border-color: #c49b48; -fx-border-width: 1; -fx-border-radius: 14; }
+.message-metadata { -fx-font-size: 11px; -fx-text-fill: #5a7084; }
+.message-content { -fx-font-size: 14px; -fx-text-fill: #18394d; }
+.conversation-hint, .conversation-empty { -fx-font-size: 12px; -fx-text-fill: #60758a; }

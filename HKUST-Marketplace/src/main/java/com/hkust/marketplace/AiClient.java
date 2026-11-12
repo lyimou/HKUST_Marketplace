@@ -7,7 +7,6 @@ import java.net.http.*;
 import java.nio.file.*;
 import java.time.Duration;
 import java.util.*;
-import java.util.regex.*;
 
 /** Configurable text-only AI assistance; provider output remains subject to seller review. */
 final class AiClient {
@@ -19,16 +18,7 @@ final class AiClient {
           + "Never turn 'USED' into 'excellent', assume intact pages have no tears, "
           + "or claim a lower price without an explicit supplied price comparison. "
           + "For sentiment tasks, return only the requested classification label.";
-  private static final Pattern LABEL = Pattern.compile("\\b(positive|neutral|negative)\\b");
-  private static final Pattern NEGATED_LABEL =
-      Pattern.compile(
-          "\\b(?:not|never|no|neither|non)[\\s-]+"
-              + "(?:(?:a|an|very|really|entirely|clearly|particularly)\\s+){0,3}"
-              + "(?:positive|neutral|negative)\\b");
-  private static final Pattern REJECTED_LABEL =
-      Pattern.compile("\\b(?:positive|neutral|negative)\\s+(?:(?:is|was|would|be)\\s+)*not\\b");
-  private static final Pattern RETRACTED_LABEL =
-      Pattern.compile("\\b(?:positive|neutral|negative)\\s+no\\b");
+  private static final Set<String> SENTIMENT_LABELS = Set.of("positive", "neutral", "negative");
   private final Properties config = new Properties();
   private final Map<String, String> environment;
   private final HttpClient http;
@@ -90,7 +80,8 @@ final class AiClient {
       try (var in = Files.newInputStream(path)) {
         values.load(in);
       } catch (IOException | IllegalArgumentException e) {
-        throw new IllegalStateException("Cannot load AI configuration.");
+        throw new IllegalStateException(
+            "Cannot load AI settings. Check config.properties using the AI setup instructions in PROJECT_GUIDE.md.");
       }
     return values;
   }
@@ -105,7 +96,8 @@ final class AiClient {
     try {
       uri = URI.create(base.replaceAll("/+$", "") + "/chat/completions");
     } catch (IllegalArgumentException e) {
-      throw new IllegalArgumentException("LLM_BASE_URL must be a valid HTTPS API base URL.");
+      throw new IllegalArgumentException(
+          "AI service address is invalid. Check the AI setup instructions in PROJECT_GUIDE.md.");
     }
     String host = uri.getHost();
     if (host == null
@@ -113,7 +105,7 @@ final class AiClient {
         || uri.getQuery() != null
         || uri.getFragment() != null)
       throw new IllegalArgumentException(
-          "LLM_BASE_URL must be an absolute API URL without credentials, query or fragment.");
+          "AI service address is invalid. Check the AI setup instructions in PROJECT_GUIDE.md.");
     boolean local =
         host.equalsIgnoreCase("localhost")
             || host.equals("127.0.0.1")
@@ -121,7 +113,9 @@ final class AiClient {
             || host.equals("[::1]");
     boolean secure = "https".equalsIgnoreCase(uri.getScheme());
     boolean localTest = allowLoopbackHttp && local && "http".equalsIgnoreCase(uri.getScheme());
-    if (!secure && !localTest) throw new IllegalArgumentException("LLM_BASE_URL must use HTTPS.");
+    if (!secure && !localTest)
+      throw new IllegalArgumentException(
+          "AI service address must use HTTPS. See the AI setup instructions in PROJECT_GUIDE.md.");
     return uri;
   }
 
@@ -144,7 +138,7 @@ final class AiClient {
     String key = value("LLM_API_KEY"), base = value("LLM_BASE_URL"), model = value("LLM_MODEL");
     if (key.isBlank() || base.isBlank() || model.isBlank())
       throw new IllegalArgumentException(
-          "AI is not configured. Fill LLM_API_KEY, LLM_BASE_URL and LLM_MODEL in config.properties or environment variables. Manual editing remains available.");
+          "AI is not configured. Follow the AI setup instructions in PROJECT_GUIDE.md. Manual editing remains available.");
     if (instruction == null || instruction.isBlank())
       throw new IllegalArgumentException(
           "Provide item facts or a review before requesting AI text.");
@@ -182,9 +176,9 @@ final class AiClient {
     }
     if (response.statusCode() / 100 != 2)
       throw new IllegalArgumentException(
-          "AI provider returned HTTP "
+          "The AI service could not complete this request (HTTP "
               + response.statusCode()
-              + ". Check configuration/quota; your draft is unchanged.");
+              + "). Check your service access or usage allowance; your draft is unchanged.");
     return responseText(response.body());
   }
 
@@ -200,7 +194,7 @@ final class AiClient {
       result = content.getAsString().strip();
     } catch (RuntimeException e) {
       throw new IllegalArgumentException(
-          "AI provider returned an invalid response: expected choices[0].message.content text. Your draft is unchanged.");
+          "AI provider returned an invalid response. Please try again later or continue manually. Your draft is unchanged.");
     }
     if (result.isBlank() || result.length() > 5000)
       throw new IllegalArgumentException(
@@ -209,14 +203,15 @@ final class AiClient {
   }
 
   /**
-   * Normalize one unambiguous sentiment label without guessing between alternatives.
+   * Normalize a standalone sentiment label and reject all explanatory text.
    *
    * <pre>
    * Args:
-   * - output: Raw model response, optionally with Markdown, punctuation or an explanation.
+   * - output: Raw model response, optionally wrapped in quotes, Markdown or parentheses,
+   *   with an optional final period.
    *
    * Returns:
-   * - positive, neutral or negative; ambiguous, negated or missing labels are rejected.
+   * - positive, neutral or negative; any additional words or labels are rejected.
    * </pre>
    *
    * @param output the raw classification response
@@ -224,22 +219,18 @@ final class AiClient {
    */
   static String normalizeSentiment(String output) {
     if (output == null || output.isBlank() || output.length() > 5000) throw invalidSentiment();
-    String text = output.strip().toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}\\s]", " ");
-    if (NEGATED_LABEL.matcher(text).find()
-        || REJECTED_LABEL.matcher(text).find()
-        || RETRACTED_LABEL.matcher(text).find()) throw invalidSentiment();
-    Matcher matches = LABEL.matcher(text);
-    String label = null;
-    while (matches.find()) {
-      if (label != null) throw invalidSentiment();
-      label = matches.group(1);
-    }
-    if (label == null) throw invalidSentiment();
-    return label;
+    String text =
+        output
+            .strip()
+            .toLowerCase(Locale.ROOT)
+            .replaceAll("^[\\s*`\"'(]+|[\\s*`\"').]+$", "")
+            .strip();
+    if (!SENTIMENT_LABELS.contains(text)) throw invalidSentiment();
+    return text;
   }
 
   private static IllegalArgumentException invalidSentiment() {
     return new IllegalArgumentException(
-        "AI sentiment is unclear. Expected one unambiguous label: positive, neutral or negative. The existing review label is unchanged.");
+        "AI sentiment is unclear. Expected one unambiguous label only: positive, neutral or negative, without explanations. The existing review label is unchanged.");
   }
 }

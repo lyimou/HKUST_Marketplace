@@ -118,6 +118,21 @@ public final class MarketplaceService implements AutoCloseable {
     return minBorrow;
   }
 
+  /**
+   * Return the minimum maximum-lending period a seller may publish.
+   *
+   * <pre>
+   * Args:
+   * - None. Seller publication uses the normal two-hour minimum in every mode.
+   *
+   * Returns:
+   * - 7200 seconds; the five-second test exception applies only to buyer requests.
+   * </pre>
+   */
+  public long minimumLendingSeconds() {
+    return 7200;
+  }
+
   private static void require(boolean condition, String message) {
     if (!condition) throw new IllegalArgumentException(message);
   }
@@ -228,8 +243,11 @@ public final class MarketplaceService implements AutoCloseable {
   private void seedAdmin() {
     db.transaction(
         c -> {
-          if (scalar(c, "SELECT count(*) FROM users WHERE role='ADMIN'") == 0)
-            addUser(c, "admin@ust.hk", "Administrator", "AdminDemo!2026", "ADMIN", "", "", "");
+          if (scalar(c, "SELECT count(*) FROM users WHERE role='ADMIN'") == 0) {
+            long administrator =
+                addUser(c, "admin@ust.hk", "Administrator", "AdminDemo!2026", "ADMIN", "", "", "");
+            execute(c, "UPDATE users SET admin_level='SUPER_ADMIN' WHERE id=?", administrator);
+          }
           return null;
         });
   }
@@ -555,8 +573,8 @@ public final class MarketplaceService implements AutoCloseable {
       require(i.price() >= 0 && i.price() <= 100_000_000, "Price must be HK$0 to HK$1,000,000.");
     if (i.type().equals("LEND"))
       require(
-          i.duration() >= minBorrow && i.duration() <= 2592000,
-          "Lending duration must be between " + minBorrow + " seconds and 30 days.");
+          i.duration() >= minimumLendingSeconds() && i.duration() <= 2592000,
+          "Maximum lending duration must be between 0 days 2 hours and 30 days, including in test mode.");
   }
 
   static ListingInput input(Row r) {
@@ -639,6 +657,8 @@ public final class MarketplaceService implements AutoCloseable {
               result.add(l);
             }
           }
+          if (u.is("role", "SELLER"))
+            result.sort(Comparator.comparing((Row row) -> !row.is("status", "PENDING")));
           return result;
         });
   }
@@ -899,10 +919,7 @@ public final class MarketplaceService implements AutoCloseable {
     return type.equals("SELL")
         ? "Formal price: HK$" + money(t.price())
         : type.equals("LEND")
-            ? "Formal borrow: "
-                + Instant.ofEpochSecond(t.start())
-                + " to "
-                + Instant.ofEpochSecond(t.end())
+            ? "Formal borrow: " + MessagePresentation.borrowingPeriod(t.start(), t.end())
             : "Giveaway claim";
   }
 
@@ -1180,11 +1197,11 @@ public final class MarketplaceService implements AutoCloseable {
           c,
           d.number("buyer_id"),
           "BORROW_REMINDER",
-          "Borrow #"
-              + d.number("id")
-              + " due "
-              + Instant.ofEpochSecond(d.number("end_at"))
-              + (d.number("end_at") <= now() ? " (catch-up)" : ""),
+          "Return reminder for "
+              + notificationSubject(c, d.number("listing_id"))
+              + ": due "
+              + MessagePresentation.hongKongTime(d.number("end_at"))
+              + (d.number("end_at") <= now() ? ". The return date has passed." : "."),
           d.number("listing_id"),
           true);
       execute(c, "UPDATE deals SET reminded=1 WHERE id=?", d.number("id"));
@@ -1193,6 +1210,10 @@ public final class MarketplaceService implements AutoCloseable {
 
   private void finish(Connection c, Row d, boolean automatic) throws Exception {
     String state = d.is("type", "BORROWED") ? "RETURNED" : "COMPLETED";
+    String message =
+        (state.equals("RETURNED") ? "Returned: " : "Completed: ")
+            + notificationSubject(c, d.number("listing_id"))
+            + ".";
     execute(
         c,
         "UPDATE deals SET status=?,completed_at=? WHERE id=? AND status='ACTIVE'",
@@ -1200,18 +1221,12 @@ public final class MarketplaceService implements AutoCloseable {
         automatic ? d.number("end_at") : now(),
         d.number("id"));
     if (d.is("type", "BORROWED")) release(c, d.number("listing_id"));
-    notify(
-        c,
-        d.number("seller_id"),
-        "DEAL_COMPLETED",
-        "Deal #" + d.number("id") + ": " + state,
-        d.number("listing_id"),
-        false);
+    notify(c, d.number("seller_id"), "DEAL_COMPLETED", message, d.number("listing_id"), false);
     notify(
         c,
         d.number("buyer_id"),
         "DEAL_COMPLETED",
-        "Deal #" + d.number("id") + ": " + state + ". You can now rate the seller.",
+        message + " You can now rate the seller.",
         d.number("listing_id"),
         false);
   }
@@ -1327,15 +1342,37 @@ public final class MarketplaceService implements AutoCloseable {
         });
   }
 
+  /**
+   * Search an authorized conversation in both stored and displayed message text.
+   *
+   * <pre>
+   * Args:
+   * - s: The active conversation participant's session.
+   * - thread: The private thread whose membership must be validated first.
+   * - search: Case-insensitive text, including either old UTC or displayed Hong Kong dates.
+   *
+   * Returns:
+   * - Chronological original message rows; presentation never rewrites stored snapshots.
+   * </pre>
+   */
   public List<Row> messages(Session s, long thread, String search) {
     return db.transaction(
         c -> {
           chatMember(c, s, thread);
-          return query(
-              c,
-              "SELECT m.id,m.kind,m.content,m.created_at,u.username sender FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.thread_id=? AND instr(lower(m.content),lower(?))>0 ORDER BY m.id",
-              thread,
-              search);
+          List<Row> messages =
+              query(
+                  c,
+                  "SELECT m.id,m.kind,m.content,m.created_at,u.username sender FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.thread_id=? ORDER BY m.id",
+                  thread);
+          String term = Objects.toString(search, "").toLowerCase(Locale.ROOT);
+          return messages.stream()
+              .filter(
+                  message ->
+                      message.text("content").toLowerCase(Locale.ROOT).contains(term)
+                          || MessagePresentation.conversation(message)
+                              .toLowerCase(Locale.ROOT)
+                              .contains(term))
+              .toList();
         });
   }
 
@@ -1372,7 +1409,11 @@ public final class MarketplaceService implements AutoCloseable {
         c,
         t.number("buyer_id") == sender ? t.number("seller_id") : t.number("buyer_id"),
         "NEW_MESSAGE",
-        "New message in conversation #" + thread,
+        "New message from "
+            + one(c, "SELECT username FROM users WHERE id=?", sender).text("username")
+            + " about "
+            + notificationSubject(c, t.number("listing_id"))
+            + ".",
         t.number("listing_id"),
         false);
   }
@@ -1429,18 +1470,124 @@ public final class MarketplaceService implements AutoCloseable {
    *
    * @param s the active recipient session
    * @param archived whether to read the archived rather than current board
-   * @return timestamped notification projections for that recipient
+   * @return timestamped projections with readable context and display_message, retaining the
+   *     original message and internal references for history
    */
   public List<Row> notifications(Session s, boolean archived) {
     return db.transaction(
         c -> {
           Row u = user(c, s);
-          return query(
-              c,
-              "SELECT * FROM notifications WHERE user_id=? AND archived=? ORDER BY urgent DESC,created_at DESC,id DESC",
-              u.number("id"),
-              archived ? 1 : 0);
+          List<Row> notices =
+              query(
+                  c,
+                  "SELECT * FROM notifications WHERE user_id=? AND archived=? ORDER BY urgent DESC,created_at DESC,id DESC",
+                  u.number("id"),
+                  archived ? 1 : 0);
+          for (Row notice : notices) {
+            notice.put("context", notificationContext(c, u, notice));
+            notice.put(
+                "display_message",
+                u.is("role", "ADMIN")
+                    ? notice.text("message")
+                    : MessagePresentation.notification(
+                        notice,
+                        List.of("BORROW_REMINDER", "DEAL_COMPLETED", "NEW_MESSAGE")
+                                .contains(notice.text("category"))
+                            ? notificationSubject(c, notice.number("ref_id"))
+                            : "this item"));
+          }
+          return notices;
         });
+  }
+
+  /** Resolve a display name while preserving readable notifications with missing old references. */
+  private String notificationSubject(Connection c, long listingId) throws Exception {
+    List<Row> subjects = query(c, "SELECT title FROM listings WHERE id=?", listingId);
+    return subjects.isEmpty() || subjects.getFirst().text("title").isBlank()
+        ? "this item"
+        : subjects.getFirst().text("title");
+  }
+
+  /**
+   * Resolve descriptive context only after the notification's recipient has been authenticated.
+   *
+   * <pre>
+   * Args:
+   * - c: The current notification-read transaction.
+   * - recipient: The authenticated owner of the selected notification board.
+   * - notice: A notification already restricted to that recipient.
+   *
+   * Returns:
+   * - A human-readable subject description, without raw identifiers or private account fields.
+   * </pre>
+   */
+  private String notificationContext(Connection c, Row recipient, Row notice) throws Exception {
+    if (notice.get("ref_id") == null) return "No related item";
+    long ref = notice.number("ref_id");
+    switch (notice.text("category")) {
+      case "LISTING_SUBMITTED":
+      case "LISTING_APPROVED":
+      case "LISTING_REJECTED":
+      case "LISTING_REMOVED":
+      case "FOLLOWED_SELLER_LISTING":
+      case "NEW_REQUEST":
+      case "OFFER_UPDATE":
+      case "BORROW_UPDATE":
+      case "CLAIM_UPDATE":
+      case "NEW_MESSAGE":
+      case "BORROW_REMINDER":
+      case "DEAL_COMPLETED":
+        return notificationListingContext(c, ref);
+      case "RATING_RECEIVED":
+      case "REVIEW_REPLY":
+        List<Row> reviews =
+            query(
+                c,
+                "SELECT l.title,r.score FROM reviews r JOIN deals d ON d.id=r.deal_id JOIN listings l ON l.id=d.listing_id WHERE r.id=?",
+                ref);
+        if (reviews.isEmpty()) return "No related item";
+        Row review = reviews.getFirst();
+        return "Review for: " + review.text("title") + " (" + review.number("score") + " stars)";
+      case "REPORT_UPDATE":
+        List<Row> reports =
+            query(
+                c,
+                "SELECT p.status,coalesce(l.title,review_listing.title,'') title,CASE WHEN p.listing_id IS NOT NULL THEN 'Listing' ELSE 'Review' END target_type FROM reports p LEFT JOIN listings l ON l.id=p.listing_id LEFT JOIN reviews r ON r.id=p.review_id LEFT JOIN deals d ON d.id=r.deal_id LEFT JOIN listings review_listing ON review_listing.id=d.listing_id WHERE p.id=?",
+                ref);
+        if (reports.isEmpty()) return "No related item";
+        Row report = reports.getFirst();
+        return "Report: "
+            + report.text("target_type")
+            + (report.text("title").isBlank() ? "" : " for " + report.text("title"))
+            + " ("
+            + report.text("status")
+            + ")";
+      case "ACCOUNT_UPDATE":
+        // Administrative account notices reference a user; request cancellations reference a
+        // listing.
+        if (!recipient.is("role", "ADMIN")) return notificationListingContext(c, ref);
+        List<Row> accounts =
+            query(c, "SELECT username,full_name,status FROM users WHERE id=?", ref);
+        if (accounts.isEmpty()) return "No related item";
+        Row account = accounts.getFirst();
+        return "Account: "
+            + account.text("full_name")
+            + " (@"
+            + account.text("username")
+            + ") ("
+            + account.text("status")
+            + ")";
+      default:
+        return "No related item";
+    }
+  }
+
+  private String notificationListingContext(Connection c, long listingId) throws Exception {
+    List<Row> listings = query(c, "SELECT title,status FROM listings WHERE id=?", listingId);
+    if (listings.isEmpty()) return "No related item";
+    Row related = listings.getFirst();
+    String title = related.text("title").isBlank() ? "Untitled listing" : related.text("title");
+    return "Listing: " + title + " (" + related.text("status") + ")";
   }
 
   /**
@@ -1607,13 +1754,34 @@ public final class MarketplaceService implements AutoCloseable {
         });
   }
 
+  /**
+   * Submit a report only while its target remains eligible for moderation.
+   *
+   * <pre>
+   * Args:
+   * - s: The active buyer, or the seller reporting their own received review.
+   * - id: The listing or review identity.
+   * - rating: Whether the target is a received review instead of a listing.
+   * - reason: The nonblank explanation confirmed by the reporter.
+   *
+   * Returns:
+   * - No value; one report and its administrator notifications commit together.
+   *   Historical listing access does not authorize a new report after removal.
+   * </pre>
+   */
   public void report(Session s, long id, boolean rating, String reason) {
     db.transaction(
         c -> {
           Row u = user(c, s, rating ? "SELLER" : "BUYER");
           if (rating)
             one(c, "SELECT id FROM reviews WHERE id=? AND seller_id=?", id, u.number("id"));
-          else accessible(c, u, listing(c, id));
+          else {
+            Row target = listing(c, id);
+            accessible(c, u, target);
+            require(
+                publicListing(target),
+                "This listing is removed, deleted or no longer public and cannot be reported.");
+          }
           long report =
               insert(
                   c,
@@ -1667,7 +1835,7 @@ public final class MarketplaceService implements AutoCloseable {
               c,
               r.number("reporter_id"),
               "REPORT_UPDATE",
-              "Report #" + id + ": " + note,
+              (uphold ? "Your report has been reviewed: " : "Your report was dismissed: ") + note,
               id,
               false);
           return null;
@@ -1680,17 +1848,34 @@ public final class MarketplaceService implements AutoCloseable {
           user(c, s, "ADMIN");
           return query(
               c,
-              "SELECT u.id,u.username,u.full_name,u.role,u.status,u.verified,u.last_login,u.created_at,(SELECT count(*) FROM listings WHERE seller_id=u.id) listings,(SELECT count(*) FROM deals WHERE buyer_id=u.id OR seller_id=u.id) deals FROM users u ORDER BY u.id");
+              "SELECT u.id,u.username,u.full_name,u.role,u.admin_level,u.status,u.verified,u.last_login,u.created_at,(SELECT count(*) FROM listings WHERE seller_id=u.id) listings,(SELECT count(*) FROM deals WHERE buyer_id=u.id OR seller_id=u.id) deals FROM users u ORDER BY u.id");
         });
   }
 
+  /**
+   * Create a buyer/seller account, or an ordinary administrator under super-admin authority.
+   *
+   * <pre>
+   * Args:
+   * - s: The active administrator session, rechecked inside the transaction.
+   * - username: The new globally unique login name.
+   * - name: The new account's nonblank full name.
+   * - password: An initial password satisfying the shared strength rules.
+   * - role: BUYER, SELLER or ADMIN; creating ADMIN requires SUPER_ADMIN.
+   *
+   * Returns:
+   * - The new account identity. This operation never grants SUPER_ADMIN authority.
+   * </pre>
+   */
   public long addAccount(Session s, String username, String name, String password, String role) {
     return db.transaction(
         c -> {
           Row u = user(c, s, "ADMIN");
-          require(
-              List.of("BUYER", "SELLER").contains(role),
-              "Only buyer/seller creation is supported.");
+          require(List.of("BUYER", "SELLER", "ADMIN").contains(role), "Invalid account type.");
+          if (role.equals("ADMIN"))
+            require(
+                u.is("admin_level", "SUPER_ADMIN"),
+                "Only a super administrator can create administrator accounts.");
           long id = addUser(c, username, name, password, role, "", "", "");
           audit(c, u.number("id"), "ADD_USER", id, role);
           admins(c, "ACCOUNT_UPDATE", "Account added: " + username, id, false);
@@ -1698,11 +1883,38 @@ public final class MarketplaceService implements AutoCloseable {
         });
   }
 
+  /**
+   * Validate fixed administrator hierarchy before an account-management operation.
+   *
+   * <pre>
+   * Args:
+   * - c: The current transaction connection.
+   * - actor: The authenticated administrator performing the action.
+   * - id: The selected account, distinct from the actor.
+   *
+   * Returns:
+   * - The manageable account. Only a super administrator may manage ordinary admins;
+   *   super-admin accounts use their own profile and cannot be demoted or removed here.
+   * </pre>
+   */
+  private Row managedAccount(Connection c, Row actor, long id) throws Exception {
+    Row target = one(c, "SELECT * FROM users WHERE id=?", id);
+    require(id != actor.number("id"), "Use Manage profile to edit your own account.");
+    if (target.is("role", "ADMIN")) {
+      require(
+          actor.is("admin_level", "SUPER_ADMIN"),
+          "Only a super administrator can manage administrator accounts.");
+      require(
+          !target.is("admin_level", "SUPER_ADMIN"),
+          "Super administrator accounts cannot be changed through account management.");
+    }
+    return target;
+  }
+
   public void editAccount(Session s, long id, String name, boolean verified) {
     db.transaction(
         c -> {
-          Row u = user(c, s, "ADMIN"),
-              target = one(c, "SELECT * FROM users WHERE id=? AND role<>'ADMIN'", id);
+          Row u = user(c, s, "ADMIN"), target = managedAccount(c, u, id);
           require(!target.is("status", "DELETED"), "Deleted account cannot be edited.");
           execute(
               c,
@@ -1722,7 +1934,7 @@ public final class MarketplaceService implements AutoCloseable {
    * <pre>
    * Args:
    * - s: The active administrator session.
-   * - id: A buyer or seller account to manage.
+   * - id: A buyer/seller account, or an ordinary admin managed by a super admin.
    * - status: ACTIVE, DEACTIVATED or irreversible soft-deletion state DELETED.
    *
    * Returns:
@@ -1730,15 +1942,14 @@ public final class MarketplaceService implements AutoCloseable {
    * </pre>
    *
    * @param s the active administrator session
-   * @param id the buyer or seller account ID
+   * @param id the permitted buyer, seller or ordinary administrator account ID
    * @param status ACTIVE, DEACTIVATED or the irreversible soft-deletion state DELETED
    * @throws IllegalArgumentException if the target, state or authority is invalid
    */
   public void accountStatus(Session s, long id, String status) {
     db.transaction(
         c -> {
-          Row admin = user(c, s, "ADMIN"),
-              target = one(c, "SELECT * FROM users WHERE id=? AND role<>'ADMIN'", id);
+          Row admin = user(c, s, "ADMIN"), target = managedAccount(c, admin, id);
           require(List.of("ACTIVE", "DEACTIVATED", "DELETED").contains(status), "Invalid status.");
           require(!target.is("status", "DELETED"), "Deleted account cannot be restored.");
           execute(
