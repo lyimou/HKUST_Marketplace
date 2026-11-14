@@ -699,7 +699,8 @@ class MarketplaceCoverageTest {
     service.deals(buyer);
 
     assertThrows(
-        RuntimeException.class, () -> service.addAccount(admin, "badrole", "X", PASS, "ADMIN"));
+        RuntimeException.class,
+        () -> service.addAccount(admin, "badrole", "X", PASS, "SUPER_ADMIN"));
     assertThrows(
         RuntimeException.class, () -> service.addAccount(admin, "cbuyer", "Dup", PASS, "BUYER"));
     long added = service.addAccount(admin, "newbuyer", "New Buyer", PASS, "BUYER");

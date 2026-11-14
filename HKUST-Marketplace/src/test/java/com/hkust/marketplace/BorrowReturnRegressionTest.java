@@ -151,7 +151,7 @@ class BorrowReturnRegressionTest {
         notifications(buyer, loan, "BORROW_REMINDER")
             .getFirst()
             .text("message")
-            .contains("catch-up"));
+            .contains("The return date has passed."));
     assertEquals("LIVE", service.detail(admin, loan.listingId(), false).text("status"));
     Row completedStatistic =
         service.statistics(seller, 0, clock.seconds, false).stream()
@@ -197,7 +197,7 @@ class BorrowReturnRegressionTest {
         notifications(buyer, loan, "BORROW_REMINDER")
             .getFirst()
             .text("message")
-            .contains("catch-up"));
+            .contains("The return date has passed."));
     clock.seconds = loan.due() + 2;
 
     service.complete(buyer, loan.dealId());
@@ -217,7 +217,7 @@ class BorrowReturnRegressionTest {
         notifications(buyer, loan, "BORROW_REMINDER")
             .getFirst()
             .text("message")
-            .contains("catch-up"));
+            .contains("The return date has passed."));
   }
 
   @Test

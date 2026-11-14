@@ -2,8 +2,10 @@ package com.hkust.marketplace;
 
 import java.io.*;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.file.*;
 import java.time.*;
+import java.time.chrono.IsoChronology;
 import java.time.format.DateTimeFormatter;
 import java.time.format.ResolverStyle;
 import java.util.*;
@@ -13,6 +15,7 @@ import javafx.animation.*;
 import javafx.application.*;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.*;
+import javafx.css.PseudoClass;
 import javafx.geometry.*;
 import javafx.scene.*;
 import javafx.scene.chart.*;
@@ -21,6 +24,7 @@ import javafx.scene.image.*;
 import javafx.scene.layout.*;
 import javafx.stage.*;
 import javafx.util.Duration;
+import javafx.util.StringConverter;
 
 public final class MarketplaceApp extends Application {
   private MarketplaceService service;
@@ -31,6 +35,8 @@ public final class MarketplaceApp extends Application {
   private VBox content;
   private Label badge;
   private Timeline badgeTimer;
+  private final Map<String, Button> navigation = new LinkedHashMap<>();
+  private static final PseudoClass CURRENT_PAGE = PseudoClass.getPseudoClass("current-page");
   private Supplier<AiClient> aiClients = AiClient::new;
   private static final ZoneId ZONE = ZoneId.of("Asia/Hong_Kong");
   private static final DateTimeFormatter DATE =
@@ -38,6 +44,7 @@ public final class MarketplaceApp extends Application {
 
   @Override
   public void start(Stage primary) {
+    Locale.setDefault(Locale.ENGLISH);
     stage = primary;
     stage.setTitle("HKUST Marketplace · Group 46");
     service =
@@ -99,33 +106,127 @@ public final class MarketplaceApp extends Application {
   private void error(Throwable e) {
     while (e.getCause() != null && (e instanceof java.util.concurrent.CompletionException))
       e = e.getCause();
-    new Alert(
+    messageDialog(
             Alert.AlertType.ERROR,
+            "Operation failed",
             Objects.toString(e.getMessage(), "Operation failed"),
             ButtonType.OK)
         .showAndWait();
   }
 
   private void info(String message) {
-    new Alert(Alert.AlertType.INFORMATION, message, ButtonType.OK).showAndWait();
+    messageDialog(Alert.AlertType.INFORMATION, "Information", message, ButtonType.OK).showAndWait();
   }
 
   private boolean confirm(String message) {
-    Alert a = new Alert(Alert.AlertType.CONFIRMATION, message, ButtonType.OK, ButtonType.CANCEL);
-    a.setHeaderText("Review and confirm");
+    Alert a =
+        messageDialog(
+            Alert.AlertType.CONFIRMATION,
+            "Review and confirm",
+            message,
+            ButtonType.OK,
+            ButtonType.CANCEL);
     return a.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK;
   }
 
   private Optional<String> prompt(String title, String initial) {
     TextInputDialog d = new TextInputDialog(initial);
-    d.setHeaderText(title);
+    d.initOwner(stage);
+    d.setResizable(true);
+    Label header = label(title);
+    header.setMaxWidth(600);
+    header.setMinHeight(Region.USE_PREF_SIZE);
+    d.getDialogPane().setHeader(header);
+    d.getDialogPane().setPrefWidth(660);
     return d.showAndWait();
+  }
+
+  /**
+   * Present the complete message in a resizable, scrollable and selectable dialog.
+   *
+   * <pre>
+   * Args:
+   * - type: Information, error or confirmation behavior.
+   * - header: Short purpose of the dialog.
+   * - message: Complete text, including any line breaks.
+   * - buttons: Existing confirmation or acknowledgement choices.
+   *
+   * Returns:
+   * - An alert ready to show without truncating its message.
+   * </pre>
+   */
+  private Alert messageDialog(
+      Alert.AlertType type, String header, String message, ButtonType... buttons) {
+    Alert dialog = new Alert(type, "", buttons);
+    dialog.initOwner(stage);
+    dialog.setHeaderText(header);
+    dialog.setResizable(true);
+    TextArea text = new TextArea(Objects.toString(message, ""));
+    text.setEditable(false);
+    text.setWrapText(true);
+    text.setPrefRowCount(8);
+    text.setPrefColumnCount(72);
+    text.setMinHeight(100);
+    text.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
+    text.getStyleClass().add("dialog-message");
+    text.setAccessibleText("Complete message");
+    text.setAccessibleHelp("Scroll to read the complete message or select text to copy it.");
+    dialog.getDialogPane().setContent(text);
+    dialog.getDialogPane().setMinWidth(480);
+    dialog.getDialogPane().setPrefWidth(660);
+    dialog
+        .getDialogPane()
+        .getStylesheets()
+        .add(Objects.requireNonNull(getClass().getResource("/app.css")).toExternalForm());
+    return dialog;
   }
 
   private Button button(String title, Runnable action) {
     Button b = new Button(title);
     b.setOnAction(e -> run(action));
     return b;
+  }
+
+  private Button navigationButton(String title, Runnable action) {
+    Button button = button(title, action);
+    button.getStyleClass().add("navigation-button");
+    navigation.put(title, button);
+    return button;
+  }
+
+  /**
+   * Mark the current workspace consistently, including programmatic page changes.
+   *
+   * <pre>
+   * Args:
+   * - title: The heading of the page being displayed.
+   *
+   * Returns:
+   * - No value; one matching navigation item is marked as the current page.
+   * </pre>
+   */
+  private void selectNavigation(String title) {
+    String destination =
+        switch (title) {
+          case "Campus marketplace" -> me.is("role", "ADMIN") ? "All listings" : "Marketplace";
+          case "Recommended · most requested" -> "Recommendations";
+          case "Preferred categories" -> "Category bookmarks";
+          case "Incoming requests & deals" -> "Incoming requests";
+          case "Seller statistics" -> "Statistics";
+          case "Seller reviews & feedback" ->
+              me.is("role", "ADMIN") ? "Seller ratings" : "Reviews & feedback";
+          case "Manage accounts" -> "Manage users";
+          case "Moderation reports" -> "Reports";
+          case "Administrative activity log" -> "Activity log";
+          default -> title;
+        };
+    if (!navigation.containsKey(destination)) return;
+    navigation.forEach(
+        (name, button) -> {
+          boolean current = name.equals(destination);
+          button.pseudoClassStateChanged(CURRENT_PAGE, current);
+          button.setAccessibleHelp(current ? "Current page" : null);
+        });
   }
 
   private Label label(String text) {
@@ -209,13 +310,132 @@ public final class MarketplaceApp extends Application {
     }
   }
 
+  /** Convert days and hours to the database's whole-second precision. */
+  private long lendingSeconds(String days, String hours) {
+    try {
+      long dayCount = new BigDecimal(days.strip()).longValueExact();
+      BigDecimal hourCount = new BigDecimal(hours.strip());
+      if (dayCount < 0
+          || hourCount.signum() < 0
+          || hourCount.compareTo(BigDecimal.valueOf(24)) >= 0) throw new NumberFormatException();
+      return BigDecimal.valueOf(dayCount)
+          .multiply(BigDecimal.valueOf(86400))
+          .add(hourCount.multiply(BigDecimal.valueOf(3600)))
+          .setScale(0, RoundingMode.HALF_UP)
+          .longValueExact();
+    } catch (RuntimeException error) {
+      throw new IllegalArgumentException(
+          "Enter whole days and hours from 0 up to 24, for example 7 days and 4 hours.");
+    }
+  }
+
+  /** Display the whole-day part of an existing duration. */
+  private String lendingDays(long seconds) {
+    return Long.toString(seconds / 86400);
+  }
+
+  /**
+   * Fractional hours preserve existing sub-hour durations without exposing seconds to the editor.
+   */
+  private String lendingHours(long seconds) {
+    return BigDecimal.valueOf(seconds % 86400)
+        .divide(BigDecimal.valueOf(3600), 10, RoundingMode.HALF_UP)
+        .stripTrailingZeros()
+        .toPlainString();
+  }
+
+  private String lendingPeriod(long seconds) {
+    return lendingDays(seconds) + " days " + lendingHours(seconds) + " hours";
+  }
+
+  /**
+   * Describe the actual borrowing bounds for the selected listing.
+   *
+   * <pre>
+   * Args:
+   * - listing: Current listing details, including the seller's maximum duration.
+   *
+   * Returns:
+   * - The configured buyer minimum and the effective seller/global maximum.
+   * </pre>
+   */
+  private String borrowGuidance(Row listing) {
+    long minimum = service.minimumBorrowSeconds();
+    return "Minimum borrow time: "
+        + (minimum < 3600 ? minimum + " seconds (testing mode)" : lendingPeriod(minimum))
+        + ". Maximum for this listing: "
+        + lendingPeriod(maximumBorrowSeconds(listing))
+        + ". The seller's limit applies within the platform maximum of 30 days. "
+        + "Five active borrows maximum. Start must still be in the future when accepted.";
+  }
+
+  private long maximumBorrowSeconds(Row listing) {
+    return Math.min(30L * 86400, listing.number("duration_seconds"));
+  }
+
   private String display(Row r, String col) {
+    if (col.equals("admin_level"))
+      return !r.is("role", "ADMIN")
+          ? ""
+          : r.is("admin_level", "SUPER_ADMIN") ? "Super admin" : "Admin";
+    if (Set.of("urgent", "is_read", "anonymous", "hidden", "verified").contains(col))
+      return r.number(col) == 1 ? "Yes" : "No";
+    if (col.equals("category") && r.containsKey("display_message")) return humanLabel(r.text(col));
+    if (col.equals("message") && r.containsKey("display_message")) return r.text("display_message");
     if (col.endsWith("_at") || col.equals("last_login")) return date(r.get(col));
-    if (col.equals("price_cents")) return MarketplaceService.money(r.number(col));
+    if (col.equals("price_cents"))
+      return !r.text("type").isBlank() && !Set.of("SELL", "BOUGHT").contains(r.text("type"))
+          ? "—"
+          : MarketplaceService.money(r.number(col));
     return r.text(col);
   }
 
+  private String humanLabel(String value) {
+    if (value == null || value.isBlank()) return "";
+    String text = value.replace('_', ' ').toLowerCase(Locale.ENGLISH);
+    return Character.toUpperCase(text.charAt(0)) + text.substring(1);
+  }
+
+  private String columnTitle(String name) {
+    return switch (name) {
+      case "price_cents" -> "Price (HK$)";
+      case "display_message", "message" -> "Message";
+      case "is_read" -> "Read";
+      case "start_at" -> "Start";
+      case "end_at" -> "End / due";
+      case "created_at" -> "Date";
+      case "submitted_at" -> "Submitted";
+      case "accepted_at" -> "Accepted";
+      case "completed_at" -> "Completed";
+      default -> humanLabel(name);
+    };
+  }
+
+  /** Create an English calendar and editor without changing stored Hong Kong timestamps. */
+  private DatePicker datePicker(LocalDate value) {
+    DatePicker picker = new DatePicker(value);
+    picker.setChronology(IsoChronology.INSTANCE);
+    picker.setPromptText("dd MMM yyyy");
+    DateTimeFormatter format =
+        DateTimeFormatter.ofPattern("dd MMM uuuu", Locale.ENGLISH)
+            .withResolverStyle(ResolverStyle.STRICT);
+    picker.setConverter(
+        new StringConverter<>() {
+          @Override
+          public String toString(LocalDate date) {
+            return date == null ? "" : format.format(date);
+          }
+
+          @Override
+          public LocalDate fromString(String text) {
+            return text == null || text.isBlank() ? null : LocalDate.parse(text.strip(), format);
+          }
+        });
+    return picker;
+  }
+
   private void page(String title) {
+    selectNavigation(title);
     content = box(heading(title));
     ScrollPane scroll = new ScrollPane(content);
     scroll.setFitToWidth(true);
@@ -265,11 +485,7 @@ public final class MarketplaceApp extends Application {
         .addAll(
             signIn,
             button("Create buyer / seller account", () -> registration(null)),
-            label("Development admin: admin@ust.hk / AdminDemo!2026"),
-            label(
-                "Borrow mode: minimum "
-                    + service.minimumBorrowSeconds()
-                    + " seconds. All times: Hong Kong."));
+            label("All dates and times use Hong Kong time."));
     StackPane root = new StackPane(card);
     root.getStyleClass().add("login");
     scene(root);
@@ -294,7 +510,11 @@ public final class MarketplaceApp extends Application {
   }
 
   private void registration(Runnable done) {
-    ComboBox<String> role = combo(List.of("BUYER", "SELLER"), "BUYER");
+    boolean managesAdmins = done != null && me.is("admin_level", "SUPER_ADMIN");
+    ComboBox<String> role =
+        combo(
+            managesAdmins ? List.of("BUYER", "SELLER", "ADMIN") : List.of("BUYER", "SELLER"),
+            "BUYER");
     TextField username = field(""),
         name = field(""),
         residence = field(""),
@@ -320,6 +540,13 @@ public final class MarketplaceApp extends Application {
                 () -> {
                   if (!pass.getText().equals(repeat.getText()))
                     throw new IllegalArgumentException("Passwords do not match.");
+                  if (done != null
+                      && !confirm(
+                          "Create a "
+                              + role.getValue()
+                              + " account for "
+                              + username.getText()
+                              + "?")) return;
                   if (done == null)
                     service.register(
                         username.getText(),
@@ -356,6 +583,7 @@ public final class MarketplaceApp extends Application {
    * </pre>
    */
   private void dashboard() {
+    navigation.clear();
     shell = new BorderPane();
     VBox nav =
         box(heading("HKUST\nMarketplace"), label(me.text("full_name") + "\n" + me.text("role")));
@@ -364,50 +592,43 @@ public final class MarketplaceApp extends Application {
     if (me.is("role", "BUYER")) {
       nav.getChildren()
           .addAll(
-              button("Marketplace", () -> browse("all")),
-              button("Recommendations", () -> browse("recommendations")),
-              button("My favourites", () -> browse("favourites")),
-              button("Following feed", () -> browse("following")),
-              button("Category bookmarks", this::bookmarks),
-              button("My deals & requests", () -> deals(false)),
-              button("Deal history & insights", () -> deals(true)));
+              navigationButton("Marketplace", () -> browse("all")),
+              navigationButton("Recommendations", () -> browse("recommendations")),
+              navigationButton("My favourites", () -> browse("favourites")),
+              navigationButton("Following feed", () -> browse("following")),
+              navigationButton("Category bookmarks", this::bookmarks),
+              navigationButton("My deals & requests", () -> deals(false)),
+              navigationButton("Deal history & insights", () -> deals(true)));
     }
     if (me.is("role", "SELLER")) {
       nav.getChildren()
           .addAll(
-              button("My listings", () -> browse("mine")),
+              navigationButton("My listings", () -> browse("mine")),
               button("Create listing", () -> editor(null)),
-              button("Incoming requests", () -> deals(false)),
-              button("Statistics", this::stats),
-              button("Reviews & feedback", () -> reviews(me.number("id"))));
+              navigationButton("Incoming requests", () -> deals(false)),
+              navigationButton("Statistics", this::stats),
+              navigationButton("Reviews & feedback", () -> reviews(me.number("id"))));
     }
     if (me.is("role", "ADMIN")) {
       nav.getChildren()
           .addAll(
-              button("Review submissions", () -> browse("pending")),
-              button("All listings", () -> browse("all")),
+              navigationButton("Review submissions", () -> browse("pending")),
+              navigationButton("All listings", () -> browse("all")),
               button("Add listing for seller", () -> editor(null)),
-              button("Manage users", this::users),
-              button("All deals", () -> deals(false)),
-              button("Reports", this::reports),
-              button("Seller ratings", () -> reviews(0)),
-              button("Activity log", this::audit),
-              button(
-                  "Load demo data",
-                  () -> {
-                    if (confirm("Create Alice, Bob, Charlie and three demo listings?")) {
-                      service.seedDemo(session);
-                      info("Demo accounts and listings created.");
-                    }
-                  }));
+              navigationButton("Manage users", this::users),
+              navigationButton("All deals", () -> deals(false)),
+              navigationButton("Reports", this::reports),
+              navigationButton("Seller ratings", () -> reviews(0)),
+              navigationButton("Activity log", this::audit));
     }
-    if (!me.is("role", "ADMIN")) nav.getChildren().add(button("Conversations", this::chats));
+    if (!me.is("role", "ADMIN"))
+      nav.getChildren().add(navigationButton("Conversations", this::chats));
     badge = label("Notifications  ·  " + service.unread(session) + " unread");
     nav.getChildren()
         .addAll(
             badge,
-            button("Notification board", this::notifications),
-            button("Manage profile", this::profile),
+            navigationButton("Notification board", this::notifications),
+            navigationButton("Manage profile", this::profile),
             button(
                 "Sign out",
                 () -> {
@@ -428,7 +649,7 @@ public final class MarketplaceApp extends Application {
     final TableView<Row> table = new TableView<>();
     final TextField search = field("");
     final Map<String, ComboBox<String>> filters = new LinkedHashMap<>();
-    final DatePicker from = new DatePicker(), to = new DatePicker();
+    final DatePicker from = datePicker(null), to = datePicker(null);
     final Supplier<List<Row>> source;
     final String dateColumn;
     List<Row> all = List.of();
@@ -446,12 +667,25 @@ public final class MarketplaceApp extends Application {
       table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
       table.setPlaceholder(label("No matching records."));
       for (String name : columns) {
-        TableColumn<Row, String> col =
-            new TableColumn(name.equals("price_cents") ? "Price (HK$)" : name.replace('_', ' '));
+        if (!me.is("role", "ADMIN")
+            && (name.equals("id")
+                || name.endsWith("_id")
+                || Set.of(
+                        "kind",
+                        "revision",
+                        "token",
+                        "operation_key",
+                        "before_json",
+                        "after_json",
+                        "admin_level",
+                        "hidden",
+                        "anonymous")
+                    .contains(name))) continue;
+        TableColumn<Row, String> col = new TableColumn(columnTitle(name));
         col.setUserData(name);
         col.setCellValueFactory(v -> new SimpleStringProperty(display(v.getValue(), name)));
         col.setPrefWidth(
-            name.equals("content") || name.equals("description")
+            Set.of("content", "description", "display_message", "message", "context").contains(name)
                 ? 300
                 : name.endsWith("_at") || name.equals("last_login")
                     ? 175
@@ -482,7 +716,7 @@ public final class MarketplaceApp extends Application {
       ComboBox<String> f = combo(List.of("All"), "All");
       f.setPromptText(name);
       filters.put(name, f);
-      ((FlowPane) node.getChildren().getFirst()).getChildren().add(named(name, f));
+      ((FlowPane) node.getChildren().getFirst()).getChildren().add(named(columnTitle(name), f));
       f.valueProperty().addListener((o, a, b) -> apply());
       options();
     }
@@ -491,7 +725,8 @@ public final class MarketplaceApp extends Application {
       for (var entry : filters.entrySet()) {
         String selected = entry.getValue().getValue();
         TreeSet<String> values = new TreeSet<>();
-        for (Row r : all) if (!r.text(entry.getKey()).isBlank()) values.add(r.text(entry.getKey()));
+        for (Row r : all)
+          if (!display(r, entry.getKey()).isBlank()) values.add(display(r, entry.getKey()));
         entry.getValue().setItems(FXCollections.observableArrayList("All"));
         entry.getValue().getItems().addAll(values);
         entry
@@ -525,7 +760,7 @@ public final class MarketplaceApp extends Application {
                               e ->
                                   e.getValue().getValue() == null
                                       || e.getValue().getValue().equals("All")
-                                      || r.is(e.getKey(), e.getValue().getValue())))
+                                      || display(r, e.getKey()).equals(e.getValue().getValue())))
               .filter(
                   r ->
                       dateColumn == null
@@ -557,6 +792,57 @@ public final class MarketplaceApp extends Application {
   }
 
   private void export(Grid grid, String title, String... formats) {
+    export(grid, title, () -> exportPeriod(grid.from.getValue(), grid.to.getValue()), formats);
+  }
+
+  /**
+   * Describe only actual date bounds rather than nullable date-picker values.
+   *
+   * <pre>
+   * Args:
+   * - from: Inclusive lower bound, or null for any earlier date.
+   * - to: Inclusive upper bound, or null for any later date.
+   *
+   * Returns:
+   * - A readable English date range for the data being exported.
+   * </pre>
+   */
+  private String exportPeriod(LocalDate from, LocalDate to) {
+    DateTimeFormatter format = DateTimeFormatter.ofPattern("dd MMM uuuu", Locale.ENGLISH);
+    if (from == null && to == null) return "All dates";
+    if (from == null) return "Through " + format.format(to);
+    if (to == null) return "From " + format.format(from);
+    return format.format(from) + " to " + format.format(to);
+  }
+
+  private String exportTitle(
+      String title, String search, String period, Map<String, String> filters) {
+    List<String> parts = new ArrayList<>(List.of(title));
+    if (search != null && !search.isBlank()) parts.add("Search: " + search.strip());
+    if (period != null && !period.isBlank()) parts.add(period);
+    filters.forEach(
+        (name, value) -> {
+          if (value != null && !value.isBlank() && !value.equals("All"))
+            parts.add(columnTitle(name) + ": " + value);
+        });
+    return String.join(" | ", parts);
+  }
+
+  /**
+   * Export the current authorized projection with its actual filter description.
+   *
+   * <pre>
+   * Args:
+   * - grid: Visible results and filters, reloaded after destination selection.
+   * - title: Human-readable report name.
+   * - period: Current date range, including external statistics controls when present.
+   * - formats: Available file extensions.
+   *
+   * Returns:
+   * - No value; only displayed fields are written after the final session check.
+   * </pre>
+   */
+  private void export(Grid grid, String title, Supplier<String> period, String... formats) {
     ComboBox<String> format = combo(Arrays.asList(formats), formats[0]);
     Button export =
         button(
@@ -579,25 +865,23 @@ public final class MarketplaceApp extends Application {
                   requireCurrentSession(captured);
                   grid.reload();
                   List<Row> rows = new ArrayList<>();
-                  String[] cols =
+                  String[] sourceCols =
                       grid.table.getColumns().stream()
                           .map(c -> (String) c.getUserData())
                           .toArray(String[]::new);
+                  String[] cols =
+                      Arrays.stream(sourceCols).map(this::columnTitle).toArray(String[]::new);
                   for (Row r : grid.table.getItems()) {
                     Row formatted = new Row();
-                    for (String col : cols) formatted.put(col, display(r, col));
+                    for (String col : sourceCols) formatted.put(columnTitle(col), display(r, col));
                     rows.add(formatted);
                   }
+                  Map<String, String> filters = new LinkedHashMap<>();
+                  grid.filters.forEach((name, selector) -> filters.put(name, selector.getValue()));
                   requireCurrentSession(captured);
                   Exports.write(
                       file.toPath(),
-                      title
-                          + " | Search: "
-                          + grid.search.getText()
-                          + " | "
-                          + grid.from.getValue()
-                          + " - "
-                          + grid.to.getValue(),
+                      exportTitle(title, grid.search.getText(), period.get(), filters),
                       rows,
                       cols);
                   info("Saved: " + file);
@@ -618,17 +902,19 @@ public final class MarketplaceApp extends Application {
     for (Row r : rows)
       try {
         action.accept(r);
-        result.append('#').append(r.number("id")).append(": done\n");
+        result.append(actionSubject(r)).append(": done\n");
       } catch (Exception e) {
-        result
-            .append('#')
-            .append(r.number("id"))
-            .append(": skipped — ")
-            .append(e.getMessage())
-            .append('\n');
+        result.append(actionSubject(r)).append(": skipped — ").append(e.getMessage()).append('\n');
       }
     refresh.run();
     info(result.toString());
+  }
+
+  private String actionSubject(Row row) {
+    if (me.is("role", "ADMIN")) return "#" + row.number("id");
+    if (!row.text("title").isBlank()) return row.text("title");
+    if (!row.text("context").isBlank()) return row.text("context");
+    return "Selected notification";
   }
 
   private void browse(String scope) {
@@ -648,22 +934,28 @@ public final class MarketplaceApp extends Application {
       browseCards(scope);
       return;
     }
+    List<String> listingColumns =
+        new ArrayList<>(
+            List.of(
+                "id",
+                "title",
+                "seller",
+                "seller_username",
+                "category",
+                "type",
+                "status",
+                "price_cents",
+                "location",
+                "submitted_at",
+                "reason"));
+    if (!me.is("role", "ADMIN")) listingColumns.removeAll(List.of("seller", "seller_username"));
     Grid g =
         new Grid(
             () -> service.listings(session, scope),
             scope.equals("pending") ? "submitted_at" : "created_at",
-            "id",
-            "title",
-            "seller",
-            "seller_username",
-            "category",
-            "type",
-            "status",
-            "price_cents",
-            "location",
-            "submitted_at",
-            "reason");
-    for (String col : List.of("status", "type", "category", "seller")) g.filter(col);
+            listingColumns.toArray(String[]::new));
+    for (String col : List.of("status", "type", "category")) g.filter(col);
+    if (me.is("role", "ADMIN")) g.filter("seller");
     FlowPane actions =
         flow(
             button("View as buyer / details", () -> detail(g.selected().number("id"), false)),
@@ -890,25 +1182,15 @@ public final class MarketplaceApp extends Application {
 
   private void detail(long id, boolean opened) {
     Row l = service.detail(session, id, opened);
-    VBox view =
-        box(
-            heading(l.text("title")),
-            listingCard(l, false),
-            label(l.text("description")),
-            label(
-                "Secondary category: "
-                    + l.text("secondary_category")
-                    + "\nMaximum loan: "
-                    + l.number("duration_seconds")
-                    + " seconds\nViews: "
-                    + l.number("view_count")
-                    + "\nSeller bio: "
-                    + l.text("bio")
-                    + "\nModeration reason: "
-                    + l.text("reason")));
+    VBox view = box(listingCard(l, false));
+    if (!l.text("description").isBlank()) view.getChildren().add(label(l.text("description")));
+    String details = listingExtraDetails(l);
+    if (!details.isBlank()) view.getChildren().add(label(details));
     FlowPane photos = new FlowPane(12, 12);
-    for (String p : MarketplaceService.photos(l)) photos.getChildren().add(image(p, 330, 220));
-    view.getChildren().add(photos);
+    List<String> listingPhotos = MarketplaceService.photos(l);
+    for (String p : listingPhotos.stream().skip(1).toList())
+      photos.getChildren().add(image(p, 330, 220));
+    if (!photos.getChildren().isEmpty()) view.getChildren().add(photos);
     view.getChildren().add(button("Seller reviews", () -> reviews(l.number("seller_id"))));
     if (me.is("role", "BUYER")) {
       Button action =
@@ -937,6 +1219,25 @@ public final class MarketplaceApp extends Application {
                   () ->
                       service.saveAssociation(
                           session, "follow", l.text("seller_id"), follow.isSelected())));
+      Button report =
+          button(
+              "Report listing",
+              () ->
+                  prompt("Report reason", "")
+                      .ifPresent(
+                          reason -> {
+                            if (confirm("Report this listing: " + reason)) {
+                              service.report(session, id, false, reason);
+                              info("Report submitted.");
+                            }
+                          }));
+      report.setDisable(
+          l.get("deleted_at") != null
+              || !l.is("seller_status", "ACTIVE")
+              || !List.of("LIVE", "RESERVED", "SOLD", "LENT", "GIVEN").contains(l.text("status")));
+      if (report.isDisabled())
+        view.getChildren()
+            .add(label("This listing is retained for history and cannot receive new reports."));
       view.getChildren()
           .add(
               flow(
@@ -948,22 +1249,37 @@ public final class MarketplaceApp extends Application {
                               service.openChat(session, id, me.number("id")), id, me.number("id"))),
                   favourite,
                   follow,
-                  button(
-                      "Report listing",
-                      () ->
-                          prompt("Report reason", "")
-                              .ifPresent(
-                                  reason -> {
-                                    if (confirm("Report this listing: " + reason)) {
-                                      service.report(session, id, false, reason);
-                                      info("Report submitted.");
-                                    }
-                                  }))));
+                  report));
     }
     popup(opened ? "Listing details" : "Quick preview", view);
   }
 
-  private void proposal(Row listing, Row request) {
+  /**
+   * Describe optional listing fields without empty labels or inapplicable loan limits.
+   *
+   * <pre>
+   * Args:
+   * - listing: Current details or an unsaved buyer-preview projection.
+   *
+   * Returns:
+   * - Relevant secondary category, lending limit, views and seller/moderation notes.
+   * </pre>
+   */
+  private String listingExtraDetails(Row listing) {
+    List<String> details = new ArrayList<>();
+    if (!listing.text("secondary_category").isBlank())
+      details.add("Secondary category: " + listing.text("secondary_category"));
+    if (listing.is("type", "LEND"))
+      details.add("Maximum loan: " + lendingPeriod(listing.number("duration_seconds")));
+    if (listing.containsKey("view_count")) details.add("Views: " + listing.number("view_count"));
+    if (!listing.text("bio").isBlank()) details.add("Seller bio: " + listing.text("bio"));
+    if (!listing.text("reason").isBlank())
+      details.add("Moderation reason: " + listing.text("reason"));
+    return String.join("\n", details);
+  }
+
+  private void proposal(Row listingSnapshot, Row request) {
+    Row listing = service.detail(session, listingSnapshot.number("id"), false);
     boolean counter = request != null;
     TextField price =
         field(
@@ -976,7 +1292,10 @@ public final class MarketplaceApp extends Application {
                 date(
                     counter
                         ? request.get("end_at")
-                        : start + Math.max(30, service.minimumBorrowSeconds())));
+                        : start
+                            + Math.min(
+                                maximumBorrowSeconds(listing),
+                                Math.max(30, service.minimumBorrowSeconds()))));
     VBox form =
         box(
             heading(counter ? "Counter proposal" : "Review your request"),
@@ -987,15 +1306,28 @@ public final class MarketplaceApp extends Application {
                     + "\nMeet-up: "
                     + listing.text("location")));
     if (listing.is("type", "SELL")) form.getChildren().add(named("Offer (HK$)", price));
-    if (listing.is("type", "LEND"))
+    if (listing.is("type", "LEND")) {
+      Label latestEnd = label("");
+      Runnable updateLatestEnd =
+          () -> {
+            try {
+              latestEnd.setText(
+                  "Latest end for this start: "
+                      + date(
+                          Math.addExact(parseDate(from.getText()), maximumBorrowSeconds(listing))));
+            } catch (RuntimeException error) {
+              latestEnd.setText("Enter a valid start to see its latest allowed end.");
+            }
+          };
+      from.textProperty().addListener((observable, previous, current) -> updateLatestEnd.run());
+      updateLatestEnd.run();
       form.getChildren()
           .addAll(
               named("Start (Hong Kong time)", from),
               named("End (Hong Kong time)", to),
-              label(
-                  "Minimum "
-                      + service.minimumBorrowSeconds()
-                      + " seconds; maximum 30 days and listing limit. Five active borrows maximum. Start must still be in the future when accepted."));
+              label(borrowGuidance(listing)),
+              latestEnd);
+    }
     String key = UUID.randomUUID().toString();
     form.getChildren()
         .add(
@@ -1007,6 +1339,15 @@ public final class MarketplaceApp extends Application {
                           listing.is("type", "SELL") ? cents(price.getText()) : 0,
                           listing.is("type", "LEND") ? parseDate(from.getText()) : 0,
                           listing.is("type", "LEND") ? parseDate(to.getText()) : 0);
+                  if (listing.is("type", "LEND")) {
+                    Row current = service.detail(session, listing.number("id"), false);
+                    long duration = terms.end() - terms.start();
+                    if (duration < service.minimumBorrowSeconds()
+                        || duration > maximumBorrowSeconds(current))
+                      throw new IllegalArgumentException(
+                          "Borrowing period is outside the allowed range. "
+                              + borrowGuidance(current));
+                  }
                   String details =
                       listing.text("title")
                           + "\nMeet-up: "
@@ -1063,7 +1404,10 @@ public final class MarketplaceApp extends Application {
     TextField title = field(initial.text("title")),
         price =
             field(existing == null ? "0" : MarketplaceService.money(initial.number("price_cents"))),
-        duration = field(existing == null ? "2592000" : initial.text("duration_seconds"));
+        durationDays =
+            field(existing == null ? "30" : lendingDays(initial.number("duration_seconds"))),
+        durationHours =
+            field(existing == null ? "0" : lendingHours(initial.number("duration_seconds")));
     ComboBox<String>
         category =
             combo(
@@ -1130,7 +1474,7 @@ public final class MarketplaceApp extends Application {
         label("Drafts auto-save 1 second after a change. Pending/live edits require Save.");
     VBox form =
         box(
-            heading(existing == null ? "Create listing" : "Edit listing #" + identity[0]),
+            heading(existing == null ? "Create listing" : "Edit listing: " + initial.text("title")),
             named("1 · Listing type", type));
     if (adminEditor)
       form.getChildren()
@@ -1140,7 +1484,19 @@ public final class MarketplaceApp extends Application {
     if (adminEditor && sellerIds.isEmpty())
       form.getChildren().add(label("No active seller. Create or reactivate a seller first."));
     VBox priceField = named("Price (HK$)", price),
-        durationField = named("Maximum lending duration (seconds; 86400 = 1 day)", duration);
+        durationField =
+            named(
+                "Maximum lending duration",
+                flow(
+                    named("Days", durationDays),
+                    named("Hours (0–23; decimals allowed)", durationHours)));
+    durationField
+        .getChildren()
+        .add(
+            label(
+                "Seller maximum: at least "
+                    + lendingPeriod(service.minimumLendingSeconds())
+                    + ", at most 30 days."));
     Runnable typeFields =
         () -> {
           priceField.setVisible(type.getValue().equals("SELL"));
@@ -1175,7 +1531,9 @@ public final class MarketplaceApp extends Application {
                     ? cents(price.getText().isBlank() ? "0" : price.getText())
                     : 0,
                 type.getValue().equals("LEND")
-                    ? Long.parseLong(duration.getText().isBlank() ? "0" : duration.getText())
+                    ? lendingSeconds(
+                        durationDays.getText().isBlank() ? "0" : durationDays.getText(),
+                        durationHours.getText().isBlank() ? "0" : durationHours.getText())
                     : 0,
                 location.getValue(),
                 List.copyOf(photos));
@@ -1194,7 +1552,7 @@ public final class MarketplaceApp extends Application {
                   session, identity[0], chosenSeller.get(), input.get(), false, identity[1]);
           Row row = service.detail(session, identity[0], false);
           identity[1] = row.number("revision");
-          saved.setText("Draft #" + identity[0] + " saved at " + LocalTime.now(ZONE).withNano(0));
+          saved.setText("Draft saved at " + LocalTime.now(ZONE).withNano(0));
         };
     PauseTransition debounce = new PauseTransition(Duration.seconds(1));
     debounce.setOnFinished(
@@ -1209,7 +1567,7 @@ public final class MarketplaceApp extends Application {
         () -> {
           if (draft[0]) debounce.playFromStart();
         };
-    for (TextInputControl f : List.of(title, price, duration, description))
+    for (TextInputControl f : List.of(title, price, durationDays, durationHours, description))
       f.textProperty().addListener((o, a, b) -> changed.run());
     for (ComboBox<String> f : List.of(type, category, secondary, condition, location))
       f.valueProperty()
@@ -1357,6 +1715,9 @@ public final class MarketplaceApp extends Application {
                       preview.put("description", i.description());
                       preview.put("location", i.location());
                       preview.put("price_cents", i.price());
+                      preview.put("duration_seconds", i.duration());
+                      preview.put("secondary_category", i.secondary());
+                      preview.put("reason", "");
                       preview.put("photos", new com.google.gson.Gson().toJson(i.photos()));
                       Row owner = me;
                       if (me.is("role", "ADMIN")) {
@@ -1371,6 +1732,7 @@ public final class MarketplaceApp extends Application {
                                             "Select a valid seller ID first."));
                       }
                       preview.put("seller", owner.text("full_name"));
+                      if (owner.containsKey("bio")) preview.put("bio", owner.text("bio"));
                       preview.put("verified", owner.number("verified"));
                       List<Row> reputation =
                           service.reviews(session, owner.number("id"), false).stream()
@@ -1391,20 +1753,16 @@ public final class MarketplaceApp extends Application {
                       if (preview.get("posted_at") == null)
                         preview.put("posted_at", Instant.now().getEpochSecond());
                       FlowPane allPhotos = new FlowPane(12, 12);
-                      for (String photo : i.photos())
+                      for (String photo : i.photos().stream().skip(1).toList())
                         allPhotos.getChildren().add(image(photo, 330, 220));
-                      popup(
-                          "Buyer preview",
-                          box(
-                              listingCard(preview, false),
-                              label(i.description()),
-                              label(
-                                  "Second category: "
-                                      + i.secondary()
-                                      + "\nMaximum loan: "
-                                      + i.duration()
-                                      + " seconds"),
-                              allPhotos));
+                      VBox buyerPreview = box(listingCard(preview, false));
+                      if (!i.description().isBlank())
+                        buyerPreview.getChildren().add(label(i.description()));
+                      String details = listingExtraDetails(preview);
+                      if (!details.isBlank()) buyerPreview.getChildren().add(label(details));
+                      if (!allPhotos.getChildren().isEmpty())
+                        buyerPreview.getChildren().add(allPhotos);
+                      popup("Buyer preview", buyerPreview);
                     }),
                 button(
                     "Submit for review",
@@ -1469,6 +1827,46 @@ public final class MarketplaceApp extends Application {
                     }));
   }
 
+  /**
+   * Summarize a request using its item, counterparty and applicable terms.
+   *
+   * <pre>
+   * Args:
+   * - request: The selected authorized request with listing and participant names.
+   * - accepting: Whether this is acceptance rather than withdrawal or rejection.
+   *
+   * Returns:
+   * - Confirmation text without internal identifiers or irrelevant price/date fields.
+   * </pre>
+   */
+  private String requestConfirmation(Row request, boolean accepting) {
+    String action =
+        accepting
+            ? me.is("role", "SELLER") ? "Accept request" : "Accept seller counter"
+            : me.is("role", "SELLER") ? "Decline request" : "Withdraw request / decline counter";
+    List<String> details = new ArrayList<>(List.of(action + " for " + request.text("title") + "?"));
+    String participant = me.is("role", "BUYER") ? "seller" : "buyer";
+    if (!request.text(participant).isBlank())
+      details.add(
+          (participant.equals("seller") ? "Seller: " : "Buyer: ") + request.text(participant));
+    if (request.is("type", "SELL"))
+      details.add("Offer: HK$" + MarketplaceService.money(request.number("price_cents")));
+    else if (request.is("type", "LEND")) {
+      long duration = request.number("end_at") - request.number("start_at");
+      details.add(
+          "Borrow: "
+              + date(request.get("start_at"))
+              + " to "
+              + date(request.get("end_at"))
+              + " (Hong Kong time)");
+      details.add(
+          "Duration: " + (duration < 3600 ? duration + " seconds" : lendingPeriod(duration)));
+    } else if (request.is("type", "GIVEAWAY")) details.add("Free giveaway");
+    if (!request.text("location").isBlank()) details.add("Meet-up: " + request.text("location"));
+    if (accepting) details.add("Availability and quotas will be rechecked.");
+    return String.join("\n", details);
+  }
+
   private void deals(boolean history) {
     page(
         history
@@ -1477,22 +1875,25 @@ public final class MarketplaceApp extends Application {
                 ? "Incoming requests & deals"
                 : me.is("role", "ADMIN") ? "All deals" : "My deals & requests");
     if (!history && !me.is("role", "ADMIN")) {
+      List<String> requestColumns =
+          new ArrayList<>(
+              List.of(
+                  "id",
+                  "listing_id",
+                  "title",
+                  "category",
+                  "buyer",
+                  "seller",
+                  "type",
+                  "status",
+                  "price_cents",
+                  "start_at",
+                  "end_at",
+                  "location"));
+      requestColumns.remove(me.is("role", "BUYER") ? "buyer" : "seller");
       Grid requests =
           new Grid(
-              () -> service.requests(session),
-              "created_at",
-              "id",
-              "listing_id",
-              "title",
-              "category",
-              "buyer",
-              "seller",
-              "type",
-              "status",
-              "price_cents",
-              "start_at",
-              "end_at",
-              "location");
+              () -> service.requests(session), "created_at", requestColumns.toArray(String[]::new));
       requests.filter("status");
       requests.filter("category");
       requests.filter("type");
@@ -1519,20 +1920,7 @@ public final class MarketplaceApp extends Application {
                       me.is("role", "SELLER") ? "Accept original request" : "Accept seller counter",
                       () -> {
                         Row r = requests.selected();
-                        if (confirm(
-                            "Accept #"
-                                + r.number("id")
-                                + " · "
-                                + r.text("title")
-                                + "\nHK$"
-                                + MarketplaceService.money(r.number("price_cents"))
-                                + "\n"
-                                + date(r.get("start_at"))
-                                + " to "
-                                + date(r.get("end_at"))
-                                + "\nMeet-up: "
-                                + r.text("location")
-                                + "\nAvailability and quotas will be rechecked.")) {
+                        if (confirm(requestConfirmation(r, true))) {
                           service.accept(session, r.number("id"), r.number("revision"));
                           deals(false);
                         }
@@ -1541,7 +1929,7 @@ public final class MarketplaceApp extends Application {
                       me.is("role", "SELLER") ? "Decline" : "Withdraw / decline counter",
                       () -> {
                         Row r = requests.selected();
-                        if (confirm("Withdraw or decline request #" + r.number("id") + "?")) {
+                        if (confirm(requestConfirmation(r, false))) {
                           service.declineOrWithdraw(session, r.number("id"), r.number("revision"));
                           requests.reload();
                         }
@@ -1557,6 +1945,23 @@ public final class MarketplaceApp extends Application {
                       proposal(service.detail(session, r.number("listing_id"), false), r);
                     }));
     }
+    List<String> dealColumns =
+        new ArrayList<>(
+            List.of(
+                "id",
+                "listing_id",
+                "title",
+                "category",
+                "buyer",
+                "seller",
+                "type",
+                "status",
+                "price_cents",
+                "start_at",
+                "end_at",
+                "completed_at",
+                "overdue"));
+    if (!me.is("role", "ADMIN")) dealColumns.remove(me.is("role", "BUYER") ? "buyer" : "seller");
     Grid g =
         new Grid(
             () ->
@@ -1566,20 +1971,9 @@ public final class MarketplaceApp extends Application {
                             !history || List.of("COMPLETED", "RETURNED").contains(r.text("status")))
                     .toList(),
             history ? "completed_at" : "accepted_at",
-            "id",
-            "listing_id",
-            "title",
-            "category",
-            "buyer",
-            "seller",
-            "type",
-            "status",
-            "price_cents",
-            "start_at",
-            "end_at",
-            "completed_at",
-            "overdue");
-    for (String col : List.of("status", "category", "seller", "type", "overdue")) g.filter(col);
+            dealColumns.toArray(String[]::new));
+    for (String col : List.of("status", "category", "type", "overdue")) g.filter(col);
+    if (!me.is("role", "SELLER")) g.filter("seller");
     content
         .getChildren()
         .addAll(heading(history ? "Completed / returned history" : "Accepted deals"), g.node);
@@ -1691,78 +2085,131 @@ public final class MarketplaceApp extends Application {
 
   private void chats() {
     page("Conversations");
-    Grid g =
-        new Grid(
-            () -> service.chats(session),
-            "created_at",
-            "id",
-            "title",
-            "buyer",
-            "seller",
-            "created_at");
-    content
-        .getChildren()
-        .addAll(
-            g.node,
-            button(
-                "Open conversation",
-                () -> {
-                  Row r = g.selected();
-                  chat(r.number("id"), r.number("listing_id"), r.number("buyer_id"));
-                }));
+    MarketplaceService.Session captured = session;
+    String username = me.text("username");
+    String role = me.text("role");
+    ListView<Row> conversations = new ListView<>();
+    conversations.setPlaceholder(
+        label("No conversations yet. Open Chat from a listing to get started."));
+    conversations.getStyleClass().add("conversation-selector");
+    conversations.setCellFactory(
+        view ->
+            new ListCell<>() {
+              @Override
+              protected void updateItem(Row row, boolean empty) {
+                super.updateItem(row, empty);
+                setText(
+                    empty || row == null
+                        ? null
+                        : row.text("title")
+                            + "\n"
+                            + (role.equals("BUYER") ? row.text("seller") : row.text("buyer")));
+              }
+            });
+    VBox selected = box(label("Select a conversation to read or send messages."));
+    selected.setMinWidth(330);
+    conversations
+        .getSelectionModel()
+        .selectedItemProperty()
+        .addListener(
+            (observable, previous, row) -> {
+              if (row != null)
+                run(
+                    () -> {
+                      requireCurrentSession(captured);
+                      selected
+                          .getChildren()
+                          .setAll(
+                              conversationContent(
+                                  captured,
+                                  username,
+                                  row.number("id"),
+                                  row.number("listing_id"),
+                                  row.number("buyer_id")));
+                    });
+            });
+    Runnable refresh =
+        () -> {
+          requireCurrentSession(captured);
+          Row previous = conversations.getSelectionModel().getSelectedItem();
+          conversations.setItems(FXCollections.observableArrayList(service.chats(captured)));
+          if (previous != null) {
+            conversations.getItems().stream()
+                .filter(row -> row.number("id") == previous.number("id"))
+                .findFirst()
+                .ifPresent(row -> conversations.getSelectionModel().select(row));
+          }
+          if (conversations.getSelectionModel().getSelectedItem() == null
+              && !conversations.getItems().isEmpty())
+            conversations.getSelectionModel().selectFirst();
+          if (conversations.getItems().isEmpty())
+            selected
+                .getChildren()
+                .setAll(label("Open Chat from a listing to start a private conversation."));
+        };
+    VBox sidebar =
+        box(heading("Your chats"), conversations, button("Refresh conversations", refresh));
+    sidebar.setMinWidth(210);
+    sidebar.setPrefWidth(270);
+    VBox.setVgrow(conversations, Priority.ALWAYS);
+    SplitPane split = new SplitPane(sidebar, selected);
+    split.setDividerPositions(0.28);
+    split.setPrefHeight(650);
+    split.setMinHeight(480);
+    content.getChildren().add(split);
+    refresh.run();
+  }
+
+  private VBox conversationContent(
+      MarketplaceService.Session captured,
+      String username,
+      long thread,
+      long listingId,
+      long buyer) {
+    requireCurrentSession(captured);
+    Row listing = service.detail(captured, listingId, false);
+    String role = service.profile(captured).text("role");
+    String counterpart =
+        service.chats(captured).stream()
+            .filter(row -> row.number("id") == thread)
+            .map(row -> role.equals("BUYER") ? row.text("seller") : row.text("buyer"))
+            .findFirst()
+            .orElse("Participant");
+    ConversationPane pane =
+        new ConversationPane(
+            service,
+            captured,
+            username,
+            thread,
+            () -> {
+              requireCurrentSession(captured);
+              Row current = service.detail(captured, listingId, false);
+              if (role.equals("BUYER")) proposal(current, null);
+              else {
+                Row request =
+                    service.requests(captured).stream()
+                        .filter(
+                            row ->
+                                row.number("listing_id") == listingId
+                                    && row.number("buyer_id") == buyer
+                                    && List.of("PENDING", "COUNTERED").contains(row.text("status")))
+                        .findFirst()
+                        .orElseThrow(
+                            () -> new IllegalArgumentException("No open request to counter."));
+                proposal(current, request);
+              }
+            },
+            this::error);
+    VBox root =
+        new VBox(10, heading(listing.text("title")), label("Chat with " + counterpart), pane);
+    VBox.setVgrow(pane, Priority.ALWAYS);
+    return root;
   }
 
   private void chat(long thread, long listingId, long buyer) {
-    Grid g =
-        new Grid(
-            () -> service.messages(session, thread, ""),
-            "created_at",
-            "id",
-            "sender",
-            "kind",
-            "content",
-            "created_at");
-    TextArea message = new TextArea();
-    message.setPrefRowCount(3);
-    message.setWrapText(true);
-    VBox view =
-        box(
-            heading("Conversation #" + thread),
-            label("Use search to find retained messages. Refresh to load replies."),
-            g.node,
-            message);
-    view.getChildren()
-        .add(
-            flow(
-                button(
-                    "Send message",
-                    () -> {
-                      service.sendMessage(
-                          session, thread, message.getText(), UUID.randomUUID().toString());
-                      message.clear();
-                      g.reload();
-                    }),
-                button(
-                    "Formal offer / counter",
-                    () -> {
-                      Row l = service.detail(session, listingId, false);
-                      if (me.is("role", "BUYER")) proposal(l, null);
-                      else {
-                        List<Row> rows =
-                            service.requests(session).stream()
-                                .filter(
-                                    r ->
-                                        r.number("listing_id") == listingId
-                                            && r.number("buyer_id") == buyer
-                                            && List.of("PENDING", "COUNTERED")
-                                                .contains(r.text("status")))
-                                .toList();
-                        if (rows.isEmpty())
-                          throw new IllegalArgumentException("No open request to counter.");
-                        proposal(l, rows.getFirst());
-                      }
-                    })));
-    popup("Private listing chat", view);
+    popup(
+        "Private listing chat",
+        box(conversationContent(session, me.text("username"), thread, listingId, buyer)));
   }
 
   private void notifications() {
@@ -1772,12 +2219,11 @@ public final class MarketplaceApp extends Application {
         new Grid(
             () -> service.notifications(session, archive.isSelected()),
             "created_at",
-            "id",
             "category",
             "urgent",
             "is_read",
-            "message",
-            "ref_id",
+            "display_message",
+            "context",
             "created_at");
     g.filter("category");
     g.filter("urgent");
@@ -1794,11 +2240,10 @@ public final class MarketplaceApp extends Application {
                       Row r = g.selected();
                       service.notificationAction(session, r.number("id"), "read");
                       info(
-                          r.text("category")
+                          humanLabel(r.text("category"))
                               + "\n"
-                              + r.text("message")
-                              + "\nRelated record: "
-                              + r.text("ref_id")
+                              + r.text("display_message")
+                              + (r.text("context").isBlank() ? "" : "\n" + r.text("context"))
                               + "\n"
                               + date(r.get("created_at")));
                       g.reload();
@@ -1917,23 +2362,29 @@ public final class MarketplaceApp extends Application {
   private void reviews(long seller) {
     page(seller == 0 ? "Seller ratings" : "Seller reviews & feedback");
     CheckBox helpful = new CheckBox("Sort most helpful first");
+    List<String> reviewColumns =
+        new ArrayList<>(
+            List.of(
+                "id",
+                "seller",
+                "buyer",
+                "score",
+                "comment",
+                "anonymous",
+                "hidden",
+                "helpful",
+                "reply",
+                "sentiment",
+                "created_at"));
+    if (!me.is("role", "ADMIN")) reviewColumns.removeAll(List.of("anonymous", "hidden"));
+    if (seller != 0 && !me.is("role", "ADMIN")) reviewColumns.remove("seller");
     Grid g =
         new Grid(
             () -> service.reviews(session, seller, helpful.isSelected()),
             "created_at",
-            "id",
-            "seller",
-            "buyer",
-            "score",
-            "comment",
-            "anonymous",
-            "hidden",
-            "helpful",
-            "reply",
-            "sentiment",
-            "created_at");
+            reviewColumns.toArray(String[]::new));
     g.filter("score");
-    g.filter("seller");
+    if (seller == 0 || me.is("role", "ADMIN")) g.filter("seller");
     g.filter("sentiment");
     helpful.setOnAction(e -> run(g::reload));
     content
@@ -1949,8 +2400,7 @@ public final class MarketplaceApp extends Application {
                       r.text("score")
                           + " stars\n"
                           + r.text("comment")
-                          + "\nReply: "
-                          + r.text("reply"));
+                          + (r.text("reply").isBlank() ? "" : "\nReply: " + r.text("reply")));
                 }));
     if (me.is("role", "BUYER"))
       content
@@ -2081,8 +2531,8 @@ public final class MarketplaceApp extends Application {
 
   private void stats() {
     page("Seller statistics");
-    DatePicker from = new DatePicker(LocalDate.now(ZONE).minusMonths(6)),
-        to = new DatePicker(LocalDate.now(ZONE));
+    DatePicker from = datePicker(LocalDate.now(ZONE).minusMonths(6)),
+        to = datePicker(LocalDate.now(ZONE));
     ComboBox<String> interval = combo(List.of("Monthly", "Weekly"), "Monthly");
     VBox chartBox = new VBox(15);
     FlowPane metrics = new FlowPane(12, 12);
@@ -2186,7 +2636,12 @@ public final class MarketplaceApp extends Application {
             metrics,
             grid.node,
             chartBox);
-    export(grid, "Seller statistics", "pdf", "xlsx");
+    export(
+        grid,
+        "Seller statistics",
+        () -> exportPeriod(from.getValue(), to.getValue()) + " | Interval: " + interval.getValue(),
+        "pdf",
+        "xlsx");
     refresh.run();
   }
 
@@ -2200,6 +2655,7 @@ public final class MarketplaceApp extends Application {
             "username",
             "full_name",
             "role",
+            "admin_level",
             "status",
             "verified",
             "last_login",
@@ -2210,9 +2666,17 @@ public final class MarketplaceApp extends Application {
     content
         .getChildren()
         .addAll(
+            label(
+                me.is("admin_level", "SUPER_ADMIN")
+                    ? "Super admin: create and manage other Admin accounts. Use Manage profile for your own account."
+                    : "Admins manage buyer/seller accounts. Only a Super admin can create or manage other Admins."),
             g.node,
             flow(
-                button("Add buyer / seller", () -> registration(g::reload)),
+                button(
+                    me.is("admin_level", "SUPER_ADMIN")
+                        ? "Add buyer / seller / admin"
+                        : "Add buyer / seller",
+                    () -> registration(g::reload)),
                 button(
                     "Edit selected user",
                     () -> {
