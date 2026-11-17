@@ -17,3 +17,22 @@ release.properties
 # OS
 .DS_Store
 Thumbs.db
+
+# Runtime data and local LLM credentials
+data/
+config.properties
+*.db
+*.db-wal
+*.db-shm
+
+# Local test/automation scratch files
+/tmp/
+
+# Local-only Chinese working copies
+项目说明_中文.md
+docs/测试结果.md
+docs/验收与测试.md
+docs/zh/
+docs/代码与提交要求检查_*.md
+docs/LLM功能实测_*.md
+docs/修复记录_*.md
