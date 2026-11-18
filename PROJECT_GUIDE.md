@@ -92,6 +92,8 @@ The role selected on the login screen must match the stored account role. A buye
 
 Register buyer and seller accounts from **Create buyer / seller account**, or add them through the administrator's **Manage users** page. Sellers create their own listings and submit them for review; approval makes a listing public. There is no **Load demo data** button in the administrator workspace.
 
+Public registration shows optional fields for the selected account type: **BUYER** offers **Residence hall / off-campus (optional, used for meet-up suggestions)**; **SELLER** offers **Preferred meet-up locations (optional)** and **Seller bio (optional)**. Switching account type preserves typed form values, but only fields belonging to the final selected role are saved. All these fields may be left blank. Administrator-created accounts collect identity credentials only; their profile can be updated after signing in.
+
 The super administrator can also choose ADMIN under **Manage users → Add buyer / seller / admin** and create ordinary administrator accounts with their own credentials. Ordinary administrators manage buyer/seller accounts; only SUPER_ADMIN can manage other ordinary administrators. An existing database automatically gains `admin_level`, with its first active administrator promoted once and no password reset. See [the hierarchy and migration notes](docs/interface-and-permission-revisions.md).
 
 The `alice`, `bob` and `charlie` accounts used by automated screenshots are isolated test fixtures. A fresh user database does not create them automatically; existing databases keep their existing accounts.
@@ -103,16 +105,18 @@ The `alice`, `bob` and `charlie` accounts used by automated screenshots are isol
 1. Sign in as SELLER and open **Create listing**.
 2. Choose SELL / LEND / GIVEAWAY first.
 3. Fill in the name, primary category, optional secondary category, condition, description and meet-up location. For SELL enter a price in HKD; for LEND enter the maximum lending duration using separate **Days** and **Hours** fields (for example 7 days and 4 hours). Days are whole numbers; hours are from 0 to less than 24 and can be fractional. The maximum must cover the configured request minimum: **5 seconds in test mode**, or **7200 seconds (2 hours) in normal mode**, and cannot exceed 30 days. Partial drafts can still be saved. The TA clarification supersedes the former independent 2-hour seller floor in test mode; it does not require sellers to choose a five-second maximum. Existing stored limits and accepted deal dates are not rewritten automatically. See [the borrowing clarification](docs/ta-borrow-clarifications.md).
-4. Choose up to six JPG/PNG photos, each at most 5 MiB and 25 megapixels. Select a photo and click **Use selected as cover**.
+4. Add one to six JPG/PNG photos before submission, each at most 5 MiB and 25 megapixels; an incomplete draft may have no photos. Select a photo and click **Use selected as cover**. Newly uploaded photos show their original filenames during the current edit, and names follow cover changes/removal. Existing reopened photos use `Photo N` because original filenames are not stored in SQLite.
 5. Drafts auto-save to SQLite about one second after a change. Closing the window also tries to save. An empty editor does not create a draft. Reopen a DRAFT from **My listings** with **Edit selected**.
 6. Use **Preview as buyer** to see the shared buyer card. **Submit for review** changes the status to PENDING.
-7. Sign in as ADMIN and open **Review submissions**. Select a listing and use **View as buyer / details** to inspect the description and all photos.
+7. Sign in as ADMIN and open **Review submissions**. Select a listing and use **View details** to inspect the description, all photos, moderation information and stored lifecycle dates.
 8. Use **Approve selected** or **Reject selected**. Rejection requires a written reason. Ctrl/Shift multi-select supports bulk actions with per-item results.
 9. The seller receives an approval/rejection notification. The first time a listing becomes public, buyers who follow that seller receive a new-listing notification.
 
 Sellers may edit or delete only their own DRAFT, PENDING, or unoccupied LIVE listings. Rejected listings keep the reason; create a new draft to republish. Editing LIVE content returns it to PENDING so the changed content cannot bypass review, and cancels existing open requests. Reserved, sold, lent and given listings cannot be edited or deleted by the seller.
 
 My listings defaults to PENDING submissions first. The table still permits its usual column sorting and filters, while omitting the seller's own repeated name and username.
+
+**View details** shows the stored record's actual status and lifecycle dates. Seller **View as buyer** previews the stored content, while the editor's **Preview as buyer** previews current unsaved inputs. Both use the same read-only buyer layout, identified as saved versus unsaved. Unpublished listings show `YYYY-MM-DD HH:mm:ss (after approval)` instead of an invented posting date; published records retain the actual date. See [the detail, preview and sorting guide](docs/history-preview-and-sorting-zh.md).
 
 ### 3.2 Buyer browses and buys
 
@@ -170,7 +174,7 @@ The background task runs every second and does not depend on the buyer being log
 
 **My deals & requests** contains request history (including expiry-rejected requests), ACTIVE deals and past deals. **Deal history & insights** shows only COMPLETED / RETURNED deals; a rejected proposal is not a completed deal.
 
-Tables support full-field search, category/status/seller filters, date ranges and Ctrl/Shift multi-select. Date filtering includes the whole end date. Buyers can reopen the historical listing and conversation.
+Tables support full-field search, category/status/seller filters, date ranges and Ctrl/Shift multi-select, with an on-screen selection hint. Click column headers to sort IDs, prices, quantities, ratings and timestamps by their underlying values; Refresh and filter changes preserve the selected sorting. Date filtering includes the whole end date. Buyers can reopen the historical listing and conversation.
 
 - Buyer history: CSV / PDF.
 - Administrator deal records: CSV / XLSX, including borrow due dates, an OVERDUE filter and red highlighting.
@@ -206,17 +210,17 @@ The current navigation page has a shared visual highlight for buyer, seller and 
 
 Changing the full name, seller bio/meet-up locations, avatar or password requires the current password. A successful password change revokes every session for that account and returns to the login page. Avatars are optional and accept JPG/PNG with size and pixel validation.
 
-Password rules follow G2 exactly: **12–128 characters, at least one ASCII uppercase letter, lowercase letter, digit and non-alphanumeric non-whitespace symbol; whitespace is forbidden**. The UI shows real-time rule feedback. Usernames are 3–80 ASCII letters, digits, `@ . _ -`, case-insensitive and globally unique across all roles.
+Password rules follow G2 exactly: **12–128 characters, at least one ASCII uppercase letter, lowercase letter, digit and non-alphanumeric non-whitespace symbol; whitespace is forbidden**. The UI lists all supported ASCII punctuation and clarifies that other non-letter/digit, non-whitespace characters also count as symbols. Rules remain visible alongside real-time strength feedback. Usernames are 3–80 ASCII letters, digits, `@ . _ -`, case-insensitive and globally unique across all roles.
 
 ### Administrator accounts and listings
 
-- **Manage users** allows adding buyers/sellers, editing names and the seller HKUST-verified flag, bulk deactivate/reactivate/delete, and viewing role, administrator level, last login and listing/deal counts.
+- **Manage users** allows adding buyers/sellers, bulk deactivate/reactivate/delete, and viewing role, administrator level, last login and listing/deal counts. **View selected user** opens credential-free profile details and up to 20 recent account activities. **Edit selected user** permits a full name plus buyer residence or seller bio/meet-up locations; the HKUST Verified identity checkbox appears only for sellers. This badge records administrator-reviewed identity, not a rating or an item-quality guarantee.
 - The seeded administrator is SUPER_ADMIN and can create/manage other ordinary ADMIN accounts through the same page. Ordinary administrators cannot manage other administrators. Self-management and changes to SUPER_ADMIN accounts are rejected here; use Manage profile for one's own name/password. The application does not expose promotion/demotion or creation of further SUPER_ADMIN accounts, preventing management cycles and preserving top-level access.
 - Deactivation/deletion revokes sessions, blocks new transactions and cancels unaccepted requests. A seller's listings disappear from public browsing. Deletion is an irreversible soft delete: identity, accepted deals, chats and dates remain.
 - Administrators may create a listing for a seller; it still goes to PENDING and can be reviewed by the same administrator.
 - Administrators may edit any listing status, bulk-change meet-up locations, and bulk delete/take down with a reason. Accepted seller, type, price/dates and chat participants are never rewritten by an edit.
 - A takedown notifies the seller and buyers with unresolved requests for that listing; other browsers or chat-only buyers are not notified.
-- **Version history** stores before/after content (photos are recorded as counts; original images remain on the current listing). **Activity log** records administrative operations.
+- **Version history** shows Date, Changed by and Changes. **View selected changes** opens a readable, selectable before/after comparison with money, durations and Hong Kong dates formatted for users. Historical photos are counts only; old image contents cannot be reconstructed. **Activity log** records administrative operations.
 
 ## 5. LLM configuration
 

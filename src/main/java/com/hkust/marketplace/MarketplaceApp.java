@@ -13,7 +13,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.*;
 import javafx.animation.*;
 import javafx.application.*;
-import javafx.beans.property.SimpleStringProperty;
+import javafx.beans.property.SimpleObjectProperty;
 import javafx.collections.*;
 import javafx.css.PseudoClass;
 import javafx.geometry.*;
@@ -37,6 +37,8 @@ public final class MarketplaceApp extends Application {
   private Timeline badgeTimer;
   private final Map<String, Button> navigation = new LinkedHashMap<>();
   private static final PseudoClass CURRENT_PAGE = PseudoClass.getPseudoClass("current-page");
+  private static final String MULTI_SELECT_HELP =
+      "Select multiple rows: hold Ctrl and click. Use Shift to select a continuous range.";
   private Supplier<AiClient> aiClients = AiClient::new;
   private static final ZoneId ZONE = ZoneId.of("Asia/Hong_Kong");
   private static final DateTimeFormatter DATE =
@@ -479,6 +481,55 @@ public final class MarketplaceApp extends Application {
     return Character.toUpperCase(text.charAt(0)) + text.substring(1);
   }
 
+  /**
+   * Compare table rows using their underlying values while retaining readable cell text.
+   *
+   * <pre>
+   * Args:
+   * - left, right: The rows being compared by a selected column header.
+   * - field: The column's database or presentation field name.
+   *
+   * Returns:
+   * - Numeric or chronological order for typed fields, and text order for other fields.
+   *   Missing or inapplicable values appear last in ascending order.
+   * </pre>
+   */
+  private int compareGridRows(Row left, Row right, String field) {
+    String first = left == null ? "" : display(left, field);
+    String second = right == null ? "" : display(right, field);
+    boolean numeric =
+        field.equals("id")
+            || field.endsWith("_id")
+            || field.endsWith("_at")
+            || field.endsWith("_cents")
+            || field.endsWith("_seconds")
+            || field.endsWith("_count")
+            || Set.of(
+                    "last_login", "revision", "score", "helpful", "listings", "deals", "value",
+                    "rating", "views", "popularity", "urgent", "is_read", "anonymous", "hidden",
+                    "verified")
+                .contains(field)
+            || (left != null && left.get(field) instanceof Number)
+                && (right != null && right.get(field) instanceof Number);
+    if (numeric) {
+      BigDecimal a = gridNumber(left, field, first), b = gridNumber(right, field, second);
+      if (a == null || b == null) return a == null ? b == null ? 0 : 1 : -1;
+      return a.compareTo(b);
+    }
+    if (first.isBlank() || second.isBlank())
+      return first.isBlank() ? second.isBlank() ? 0 : 1 : -1;
+    return String.CASE_INSENSITIVE_ORDER.compare(first, second);
+  }
+
+  private BigDecimal gridNumber(Row row, String field, String displayed) {
+    if (row == null || displayed.isBlank() || displayed.equals("—")) return null;
+    try {
+      return new BigDecimal(row.text(field));
+    } catch (NumberFormatException invalid) {
+      return null;
+    }
+  }
+
   private String columnTitle(String name) {
     return switch (name) {
       case "price_cents" -> "Price (HK$)";
@@ -575,7 +626,7 @@ public final class MarketplaceApp extends Application {
   }
 
   private void strength(PasswordField password, VBox form) {
-    Label meter = label("12-128 characters · upper + lower + digit + symbol · no spaces");
+    Label meter = label("Enter a password to check its strength.");
     password
         .textProperty()
         .addListener(
@@ -585,13 +636,24 @@ public final class MarketplaceApp extends Application {
                 meter.setText("Password meets all strength rules");
                 meter.setStyle("-fx-text-fill:#16806a");
               } catch (Exception e) {
-                meter.setText(e.getMessage());
+                meter.setText("Password does not yet meet all rules shown above.");
                 meter.setStyle("-fx-text-fill:#9a4b20");
               }
             });
-    form.getChildren().add(meter);
+    form.getChildren().addAll(label(Passwords.RULES), meter);
   }
 
+  /**
+   * Display the account form with the optional fields permitted for the selected role.
+   *
+   * <pre>
+   * Args:
+   * - done: The reload action for administrator-created accounts, or null for public registration.
+   *
+   * Returns:
+   * - No value; the form saves the account and displays confirmation on success.
+   * </pre>
+   */
   private void registration(Runnable done) {
     boolean managesAdmins = done != null && me.is("admin_level", "SUPER_ADMIN");
     ComboBox<String> role =
@@ -611,10 +673,20 @@ public final class MarketplaceApp extends Application {
             named("Username", username),
             named("Full name", name),
             named("Password", pass),
-            named("Confirm password", repeat),
-            named("Residence (buyer, optional)", residence),
-            named("Seller bio (optional)", bio),
-            named("Preferred meet-up locations (optional)", location));
+            named("Confirm password", repeat));
+    if (done == null) {
+      VBox buyerResidence =
+          named("Residence hall / off-campus (optional, used for meet-up suggestions)", residence);
+      VBox sellerLocation = named("Preferred meet-up locations (optional)", location);
+      VBox sellerBio = named("Seller bio (optional)", bio);
+      buyerResidence.visibleProperty().bind(role.valueProperty().isEqualTo("BUYER"));
+      buyerResidence.managedProperty().bind(buyerResidence.visibleProperty());
+      for (VBox row : List.of(sellerLocation, sellerBio)) {
+        row.visibleProperty().bind(role.valueProperty().isEqualTo("SELLER"));
+        row.managedProperty().bind(row.visibleProperty());
+      }
+      form.getChildren().addAll(buyerResidence, sellerLocation, sellerBio);
+    }
     strength(pass, form);
     form.getChildren()
         .add(
@@ -744,10 +816,12 @@ public final class MarketplaceApp extends Application {
       search.setPrefWidth(250);
       FlowPane controls = flow(search, button("Refresh", this::reload));
       if (dateColumn != null) controls.getChildren().addAll(label("From"), from, label("To"), to);
-      node.getChildren().addAll(controls, table);
+      node.getChildren().addAll(controls, label(MULTI_SELECT_HELP), table);
+      node.setMinWidth(0);
+      table.setMinWidth(0);
       table.setPrefHeight(400);
       table.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
-      table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+      table.setColumnResizePolicy(TableView.UNCONSTRAINED_RESIZE_POLICY);
       table.setPlaceholder(label("No matching records."));
       for (String name : columns) {
         if (!me.is("role", "ADMIN")
@@ -764,9 +838,20 @@ public final class MarketplaceApp extends Application {
                         "hidden",
                         "anonymous")
                     .contains(name))) continue;
-        TableColumn<Row, String> col = new TableColumn(columnTitle(name));
+        TableColumn<Row, Row> col = new TableColumn(columnTitle(name));
         col.setUserData(name);
-        col.setCellValueFactory(v -> new SimpleStringProperty(display(v.getValue(), name)));
+        col.setMinWidth(90);
+        col.setCellValueFactory(v -> new SimpleObjectProperty<>(v.getValue()));
+        col.setCellFactory(
+            column ->
+                new TableCell<>() {
+                  @Override
+                  protected void updateItem(Row row, boolean empty) {
+                    super.updateItem(row, empty);
+                    setText(empty || row == null ? null : display(row, name));
+                  }
+                });
+        col.setComparator((left, right) -> compareGridRows(left, right, name));
         col.setPrefWidth(
             Set.of("content", "description", "display_message", "message", "context").contains(name)
                 ? 300
@@ -857,7 +942,13 @@ public final class MarketplaceApp extends Application {
                                           .atStartOfDay(ZONE)
                                           .toEpochSecond())))
               .toList();
+      List<TableColumn<Row, ?>> sortOrder = new ArrayList<>(table.getSortOrder());
+      Map<TableColumn<Row, ?>, TableColumn.SortType> directions = new LinkedHashMap<>();
+      sortOrder.forEach(column -> directions.put(column, column.getSortType()));
       table.setItems(FXCollections.observableArrayList(filtered));
+      directions.forEach(TableColumn::setSortType);
+      table.getSortOrder().setAll(sortOrder);
+      table.sort();
     }
 
     Row selected() {
@@ -1041,7 +1132,7 @@ public final class MarketplaceApp extends Application {
     if (me.is("role", "ADMIN")) g.filter("seller");
     FlowPane actions =
         flow(
-            button("View as buyer / details", () -> detail(g.selected().number("id"), false)),
+            button("View details", () -> detail(g.selected().number("id"), false)),
             button(
                 "Edit selected",
                 () -> editor(service.detail(session, g.selected().number("id"), false))),
@@ -1057,6 +1148,17 @@ public final class MarketplaceApp extends Application {
                               r -> service.removeListing(session, r.number("id"), v, true),
                               g::reload));
                 }));
+    if (me.is("role", "SELLER"))
+      actions
+          .getChildren()
+          .add(
+              1,
+              button(
+                  "View as buyer",
+                  () ->
+                      showBuyerPreview(
+                          service.detail(session, g.selected().number("id"), false),
+                          "Saved listing preview. Unpublished listings show their appearance after approval.")));
     if (me.is("role", "ADMIN"))
       actions
           .getChildren()
@@ -1103,18 +1205,7 @@ public final class MarketplaceApp extends Application {
                                       g::reload))),
               button(
                   "Version history",
-                  () -> {
-                    Grid v =
-                        new Grid(
-                            () -> service.versions(session, g.selected().number("id")),
-                            "created_at",
-                            "id",
-                            "actor_id",
-                            "before_json",
-                            "after_json",
-                            "created_at");
-                    popup("Listing versions", box(v.node));
-                  }),
+                  () -> versionHistory(g.selected().number("id"))),
               button(
                   "Bulk change location",
                   () ->
@@ -1149,6 +1240,209 @@ public final class MarketplaceApp extends Application {
                                       },
                                       g::reload))));
     content.getChildren().addAll(g.node, actions);
+  }
+
+  /**
+   * Present recorded listing edits with readable actors, summaries and complete field comparisons.
+   *
+   * <pre>
+   * Args:
+   * - listingId: The listing selected by an authenticated administrator.
+   *
+   * Returns:
+   * - No value; a history window offers searchable records and a full change-detail window.
+   * </pre>
+   */
+  private void versionHistory(long listingId) {
+    Row listing = service.detail(session, listingId, false);
+    Map<Long, String> actors = new LinkedHashMap<>();
+    for (Row account : service.users(session))
+      actors.put(
+          account.number("id"),
+          account.text("username") + " (" + account.text("full_name") + ")");
+    Grid history =
+        new Grid(
+            () ->
+                service.versions(session, listingId).stream()
+                    .map(version -> versionPresentation(version, actors))
+                    .toList(),
+            "created_at",
+            "created_at",
+            "changed_by",
+            "changes");
+    history.table.getColumns().get(0).setPrefWidth(185);
+    history.table.getColumns().get(1).setPrefWidth(225);
+    history.table.getColumns().get(2).setPrefWidth(390);
+    popup(
+        "Listing versions",
+        box(
+            heading("Version history: " + listing.text("title")),
+            label("Select a record and open its complete before/after changes."),
+            history.node,
+            button(
+                "View selected changes",
+                () -> {
+                  TextArea details = new TextArea(history.selected().text("change_details"));
+                  details.setEditable(false);
+                  details.setWrapText(true);
+                  details.setPrefRowCount(26);
+                  popup("Version changes", box(heading("Recorded listing changes"), details));
+                }),
+            label(
+                "Photo history records photo counts, not old image contents. Replacing photos without changing their count cannot be reconstructed.")));
+  }
+
+  /**
+   * Convert a stored version into a safe presentation without exposing raw JSON or image contents.
+   *
+   * <pre>
+   * Args:
+   * - version: The immutable before/after snapshot and its actor/date metadata.
+   * - actors: Account labels resolved from one authorized account-list snapshot.
+   *
+   * Returns:
+   * - A display row containing the timestamp, actor, changed-field summary and complete comparison.
+   * </pre>
+   */
+  private Row versionPresentation(Row version, Map<Long, String> actors) {
+    Row result = new Row();
+    String recorded;
+    try {
+      recorded = date(version.get("created_at"));
+      result.put("created_at", version.get("created_at"));
+    } catch (RuntimeException invalidDate) {
+      recorded = "";
+      result.put("created_at", null);
+    }
+    String actor = actors.getOrDefault(version.number("actor_id"), "Unavailable account");
+    result.put("changed_by", actor);
+    List<String> details =
+        new ArrayList<>(
+            List.of(
+                "Recorded: " + (recorded.isBlank() ? "Not recorded" : recorded + " (Hong Kong time)"),
+                "Changed by: " + actor));
+    try {
+      com.google.gson.JsonObject before = versionSnapshot(version.text("before_json"));
+      com.google.gson.JsonObject after = versionSnapshot(version.text("after_json"));
+      boolean created = !before.has("id") && !before.has("title") && !before.has("status");
+      List<String> changed = new ArrayList<>();
+      for (String field :
+          List.of(
+              "title",
+              "category",
+              "secondary_category",
+              "type",
+              "item_condition",
+              "description",
+              "price_cents",
+              "duration_seconds",
+              "location",
+              "photos",
+              "status",
+              "reason",
+              "submitted_at",
+              "posted_at")) {
+        String oldValue = versionFieldValue(before, field);
+        String newValue = versionFieldValue(after, field);
+        if (oldValue.equals(newValue)) continue;
+        if (created && oldValue.equals("Not recorded") && newValue.equals("Not applicable"))
+          continue;
+        String title = versionFieldTitle(field);
+        changed.add(title);
+        details.add(title + "\nBefore:\n" + oldValue + "\nAfter:\n" + newValue);
+      }
+      String summary =
+          created
+              ? "Created listing"
+              : changed.isEmpty() ? "No recorded field changes" : String.join(", ", changed);
+      result.put("changes", summary);
+      details.add(2, summary);
+      if (changed.isEmpty()) details.add("No differences in the recorded listing fields.");
+    } catch (RuntimeException invalidSnapshot) {
+      result.put("changes", "Legacy snapshot unavailable");
+      details.add(
+          "The stored listing snapshot cannot be read. Raw snapshot contents are not displayed.");
+    }
+    details.add("Photo snapshots retain counts only; original image contents are not available here.");
+    result.put("change_details", String.join("\n\n", details));
+    return result;
+  }
+
+  private com.google.gson.JsonObject versionSnapshot(String snapshot) {
+    com.google.gson.JsonElement value = com.google.gson.JsonParser.parseString(snapshot);
+    if (!value.isJsonObject()) throw new IllegalArgumentException("Invalid listing snapshot.");
+    return value.getAsJsonObject();
+  }
+
+  private String versionFieldTitle(String field) {
+    return switch (field) {
+      case "price_cents" -> "Price";
+      case "duration_seconds" -> "Maximum lending duration";
+      case "item_condition" -> "Condition";
+      case "location" -> "Meet-up location";
+      case "photos" -> "Photos";
+      case "reason" -> "Moderation reason";
+      case "posted_at" -> "Posted";
+      default -> columnTitle(field);
+    };
+  }
+
+  private String versionFieldValue(com.google.gson.JsonObject snapshot, String field) {
+    com.google.gson.JsonElement value = snapshot.get(field);
+    if (value == null || value.isJsonNull()) return "Not recorded";
+    try {
+      if (field.equals("photos")) return versionPhotoCount(value);
+      if (field.equals("price_cents"))
+        return snapshot.has("type") && !snapshot.get("type").getAsString().equals("SELL")
+            ? "Not applicable"
+            : "HK$" + MarketplaceService.money(new BigDecimal(value.getAsString()).longValueExact());
+      if (field.equals("duration_seconds")) {
+        if (snapshot.has("type") && !snapshot.get("type").getAsString().equals("LEND"))
+          return "Not applicable";
+        long seconds = new BigDecimal(value.getAsString()).longValueExact();
+        if (seconds < 0) return "Unavailable value";
+        String duration =
+            versionQuantity(seconds / 86400, "day")
+                + " "
+                + versionQuantity(seconds % 86400 / 3600, "hour");
+        if (seconds % 3600 != 0)
+          duration +=
+              " "
+                  + versionQuantity(seconds % 3600 / 60, "minute")
+                  + " "
+                  + versionQuantity(seconds % 60, "second");
+        return duration;
+      }
+      if (field.endsWith("_at")) {
+        String timestamp = date(new BigDecimal(value.getAsString()).longValueExact());
+        return timestamp.isBlank() ? "Not recorded" : timestamp + " (Hong Kong time)";
+      }
+      String text = value.getAsString();
+      if (text.isBlank()) return "(blank)";
+      return Set.of("type", "status", "item_condition").contains(field) ? humanLabel(text) : text;
+    } catch (RuntimeException invalidValue) {
+      return "Unavailable value";
+    }
+  }
+
+  private String versionPhotoCount(com.google.gson.JsonElement photos) {
+    if (photos.isJsonArray()) return versionQuantity(photos.getAsJsonArray().size(), "photo");
+    if (!photos.isJsonPrimitive() || !photos.getAsJsonPrimitive().isString())
+      return "Photo information unavailable";
+    String stored = photos.getAsString();
+    if (stored.matches("\\[[0-9]+ photos?\\]"))
+      return versionQuantity(Long.parseLong(stored.substring(1, stored.indexOf(' '))), "photo");
+    try {
+      com.google.gson.JsonElement array = com.google.gson.JsonParser.parseString(stored);
+      if (array.isJsonArray()) return versionQuantity(array.getAsJsonArray().size(), "photo");
+    } catch (RuntimeException invalidPhotos) {
+      // Legacy contents are deliberately omitted from the display.
+    }
+    return "Photo information unavailable";
+  }
+
+  private String versionQuantity(long count, String unit) {
+    return count + " " + unit + (count == 1 ? "" : "s");
   }
 
   private ImageView image(String encoded, double width, double height) {
@@ -1190,7 +1484,7 @@ public final class MarketplaceApp extends Application {
                         : "★ " + l.text("rating"))
                     + (l.number("verified") == 1 ? "  · HKUST Verified" : "")),
             label(l.text("category") + " · " + l.text("item_condition")),
-            label(l.text("location") + "\nPosted " + date(l.get("posted_at"))),
+            label(l.text("location") + "\nPosted " + postedTimeLabel(l)),
             label(l.text("status")));
     if (!l.is("status", "LIVE")) card.getStyleClass().add("unavailable");
     if (actions)
@@ -1263,18 +1557,26 @@ public final class MarketplaceApp extends Application {
     refresh.run();
   }
 
+  /**
+   * Open the saved listing with controls and lifecycle information appropriate to the viewer.
+   *
+   * <pre>
+   * Args:
+   * - id: An existing listing accessible to the current session.
+   * - opened: Whether this is a buyer detail visit that contributes to its view count.
+   *
+   * Returns:
+   * - No value; buyers see their actions, while sellers and admins inspect stored details.
+   * </pre>
+   */
   private void detail(long id, boolean opened) {
     Row l = service.detail(session, id, opened);
-    VBox view = box(listingCard(l, false));
-    if (!l.text("description").isBlank()) view.getChildren().add(label(l.text("description")));
-    String details = listingExtraDetails(l);
-    if (!details.isBlank()) view.getChildren().add(label(details));
-    FlowPane photos = new FlowPane(12, 12);
-    List<String> listingPhotos = MarketplaceService.photos(l);
-    for (String p : listingPhotos.stream().skip(1).toList())
-      photos.getChildren().add(image(p, 330, 220));
-    if (!photos.getChildren().isEmpty()) view.getChildren().add(photos);
-    view.getChildren().add(button("Seller reviews", () -> reviews(l.number("seller_id"))));
+    VBox view = buyerListingBody(l);
+    if (!me.is("role", "BUYER")) {
+      String moderation = l.text("reason");
+      if (!moderation.isBlank()) view.getChildren().add(label("Moderation reason: " + moderation));
+      view.getChildren().add(label(listingRecordMetadata(l, me.is("role", "ADMIN"))));
+    }
     if (me.is("role", "BUYER")) {
       Button action =
           button(
@@ -1334,7 +1636,172 @@ public final class MarketplaceApp extends Application {
                   follow,
                   report));
     }
-    popup(opened ? "Listing details" : "Quick preview", view);
+    popup(!me.is("role", "BUYER") || opened ? "Listing details" : "Quick preview", view);
+  }
+
+  /**
+   * Render the shared buyer-facing content for real details and read-only previews.
+   *
+   * <pre>
+   * Args:
+   * - listing: Authorized stored details or the current unsaved editor projection.
+   *
+   * Returns:
+   * - A view containing all photos, full public details and the seller review link.
+   * </pre>
+   */
+  private VBox buyerListingBody(Row listing) {
+    VBox view = box(listingCard(listing, false));
+    if (!listing.text("description").isBlank())
+      view.getChildren().add(label(listing.text("description")));
+    String details = publicListingExtraDetails(listing);
+    if (!details.isBlank()) view.getChildren().add(label(details));
+    FlowPane photos = new FlowPane(12, 12);
+    for (String photo : MarketplaceService.photos(listing).stream().skip(1).toList())
+      photos.getChildren().add(image(photo, 330, 220));
+    if (!photos.getChildren().isEmpty()) view.getChildren().add(photos);
+    if (listing.number("seller_id") > 0)
+      view.getChildren()
+          .add(button("Seller reviews", () -> sellerReviewsPopup(listing.number("seller_id"))));
+    return view;
+  }
+
+  private String publicListingExtraDetails(Row listing) {
+    Row publicDetails = new Row();
+    publicDetails.putAll(listing);
+    publicDetails.remove("reason");
+    return listingExtraDetails(publicDetails);
+  }
+
+  /**
+   * Show the same buyer-facing layout for saved listings and unsaved editor values.
+   *
+   * <pre>
+   * Args:
+   * - listing: The authorized saved record or the editor's in-memory values.
+   * - context: A short explanation identifying whether saved data or unsaved edits are shown.
+   *
+   * Returns:
+   * - No value; a separate read-only preview opens without publishing or editing a listing.
+   * </pre>
+   */
+  private void showBuyerPreview(Row listing, String context) {
+    VBox view = buyerListingBody(buyerPreviewData(listing));
+    view.getChildren().addFirst(label(context));
+    popup("Buyer preview", view);
+  }
+
+  private Row buyerPreviewData(Row listing) {
+    Row preview = new Row();
+    preview.putAll(listing);
+    preview.remove("reason");
+    if (List.of("DRAFT", "PENDING", "REJECTED").contains(preview.text("status")))
+      preview.put("status", "LIVE");
+    return preview;
+  }
+
+  private String postedTimeLabel(Row listing) {
+    if (listing.get("posted_at") == null || listing.text("posted_at").isBlank()
+        || listing.number("posted_at") == 0)
+      return "YYYY-MM-DD HH:mm:ss (after approval)";
+    return date(listing.get("posted_at"));
+  }
+
+  /**
+   * Describe the persisted record's lifecycle separately from its hypothetical buyer appearance.
+   *
+   * <pre>
+   * Args:
+   * - listing: The current stored record returned by the authorized detail service.
+   * - administrator: Whether administrator-only reference fields may be included.
+   *
+   * Returns:
+   * - Readable timestamps, photo count and administrator references without account credentials.
+   * </pre>
+   */
+  private String listingRecordMetadata(Row listing, boolean administrator) {
+    List<String> lines = new ArrayList<>();
+    if (administrator) {
+      lines.add("Listing reference: #" + listing.number("id"));
+      if (!listing.text("seller_username").isBlank())
+        lines.add("Seller username: " + listing.text("seller_username"));
+      if (!listing.text("seller_status").isBlank())
+        lines.add("Seller account status: " + listing.text("seller_status"));
+      lines.add("Revision: " + listing.number("revision"));
+    }
+    Map<String, String> dateNames =
+        Map.of("created_at", "Created", "submitted_at", "Submitted", "updated_at", "Last updated");
+    for (String field : List.of("created_at", "submitted_at", "updated_at")) {
+      String value = date(listing.get(field));
+      lines.add(
+          dateNames.get(field)
+              + ": "
+              + (value.isBlank() ? "Not recorded" : value + " (Hong Kong time)"));
+    }
+    lines.add(
+        "Published: "
+            + (listing.get("posted_at") == null || listing.number("posted_at") == 0
+                ? "Not yet published"
+                : date(listing.get("posted_at")) + " (Hong Kong time)"));
+    if (listing.get("deleted_at") != null)
+      lines.add("Deleted: " + date(listing.get("deleted_at")) + " (Hong Kong time)");
+    lines.add("Photos: " + MarketplaceService.photos(listing).size());
+    return String.join("\n", lines);
+  }
+
+  /**
+   * Display public seller reviews without navigating away from an open listing or editor.
+   *
+   * <pre>
+   * Args:
+   * - seller: The seller whose public reviews should be displayed.
+   *
+   * Returns:
+   * - No value; a separate window shows full reviews and seller replies.
+   * </pre>
+   */
+  private void sellerReviewsPopup(long seller) {
+    CheckBox helpful = new CheckBox("Sort most helpful first");
+    VBox entries = box();
+    Runnable refresh =
+        () -> {
+          entries.getChildren().clear();
+          for (Row review : service.reviews(session, seller, helpful.isSelected())) {
+            if (review.number("hidden") != 0) continue;
+            VBox card = box(label(publicReviewText(review)));
+            card.getStyleClass().add("card");
+            entries.getChildren().add(card);
+          }
+          if (entries.getChildren().isEmpty())
+            entries.getChildren().add(label("No public reviews yet."));
+        };
+    helpful.setOnAction(event -> run(refresh));
+    refresh.run();
+    popup("Seller reviews", box(heading("Seller reviews"), helpful, entries));
+  }
+
+  /**
+   * Format a public review with anonymous buyer identity preserved for every viewing role.
+   *
+   * <pre>
+   * Args:
+   * - review: An authorized review projection; private identifiers are never displayed.
+   *
+   * Returns:
+   * - The rating, public buyer name, date, complete text, reply and helpful count.
+   * </pre>
+   */
+  private String publicReviewText(Row review) {
+    List<String> lines = new ArrayList<>();
+    lines.add(
+        review.number("score")
+            + " stars · "
+            + (review.number("anonymous") == 1 ? "Anonymous" : review.text("buyer")));
+    lines.add("Reviewed: " + date(review.get("created_at")) + " (Hong Kong time)");
+    lines.add(review.text("comment"));
+    if (!review.text("reply").isBlank()) lines.add("Seller reply:\n" + review.text("reply"));
+    lines.add("Helpful: " + review.number("helpful"));
+    return String.join("\n\n", lines);
   }
 
   /**
@@ -1602,13 +2069,18 @@ public final class MarketplaceApp extends Application {
         };
     List<String> photos =
         new ArrayList<>(existing == null ? List.of() : MarketplaceService.photos(initial));
+    List<String> photoNames = new ArrayList<>(Collections.nCopies(photos.size(), ""));
     ListView<String> photoList = new ListView<>();
     photoList.setPrefHeight(110);
     Runnable refreshPhotos =
         () -> {
           photoList.getItems().clear();
-          for (int i = 0; i < photos.size(); i++)
-            photoList.getItems().add("Photo " + (i + 1) + (i == 0 ? " · Cover" : ""));
+          for (int i = 0; i < photos.size(); i++) {
+            String name = photoNames.get(i);
+            photoList
+                .getItems()
+                .add((name.isBlank() ? "Photo " + (i + 1) : name) + (i == 0 ? " · Cover" : ""));
+          }
         };
     refreshPhotos.run();
     Label saved =
@@ -1657,7 +2129,7 @@ public final class MarketplaceApp extends Application {
             priceField,
             durationField,
             named("Meet-up location", location),
-            label("Photos · JPG/PNG · up to 6 · up to 5 MiB each"),
+            label("Photos · 1–6 required for submission · JPG/PNG · up to 5 MiB each"),
             photoList);
     Supplier<MarketplaceService.ListingInput> input =
         () ->
@@ -1731,16 +2203,7 @@ public final class MarketplaceApp extends Application {
                                   "JPG / PNG", "*.jpg", "*.jpeg", "*.png"));
                       List<File> files = chooser.showOpenMultipleDialog(stage);
                       if (files == null) return;
-                      if (photos.size() + files.size() > 6)
-                        throw new IllegalArgumentException("Maximum six photos.");
-                      List<String> loaded = new ArrayList<>();
-                      for (File file : files)
-                        try {
-                          loaded.add(Photos.load(file.toPath()));
-                        } catch (IOException e) {
-                          throw new IllegalArgumentException(e);
-                        }
-                      photos.addAll(loaded);
+                      appendListingPhotos(photos, photoNames, files);
                       refreshPhotos.run();
                       changed.run();
                     }),
@@ -1750,6 +2213,7 @@ public final class MarketplaceApp extends Application {
                       int i = photoList.getSelectionModel().getSelectedIndex();
                       if (i < 0) throw new IllegalArgumentException("Select a photo.");
                       photos.addFirst(photos.remove(i));
+                      photoNames.addFirst(photoNames.remove(i));
                       refreshPhotos.run();
                       changed.run();
                     }),
@@ -1759,6 +2223,7 @@ public final class MarketplaceApp extends Application {
                       int i = photoList.getSelectionModel().getSelectedIndex();
                       if (i >= 0) {
                         photos.remove(i);
+                        photoNames.remove(i);
                         refreshPhotos.run();
                         changed.run();
                       }
@@ -1871,16 +2336,12 @@ public final class MarketplaceApp extends Application {
                       Row owner = me;
                       if (me.is("role", "ADMIN")) {
                         long ownerId = chosenSeller.get();
-                        owner =
-                            service.users(session).stream()
-                                .filter(u -> u.number("id") == ownerId && u.is("role", "SELLER"))
-                                .findFirst()
-                                .orElseThrow(
-                                    () ->
-                                        new IllegalArgumentException(
-                                            "Select a valid seller ID first."));
+                        owner = service.userDetail(session, ownerId);
+                        if (!owner.is("role", "SELLER"))
+                          throw new IllegalArgumentException("Select a valid seller first.");
                       }
                       preview.put("seller", owner.text("full_name"));
+                      preview.put("seller_id", owner.number("id"));
                       if (owner.containsKey("bio")) preview.put("bio", owner.text("bio"));
                       preview.put("verified", owner.number("verified"));
                       List<Row> reputation =
@@ -1898,20 +2359,10 @@ public final class MarketplaceApp extends Application {
                                       .mapToLong(r -> r.number("score"))
                                       .average()
                                       .orElse(0)));
-                      preview.put("status", "LIVE");
-                      if (preview.get("posted_at") == null)
-                        preview.put("posted_at", Instant.now().getEpochSecond());
-                      FlowPane allPhotos = new FlowPane(12, 12);
-                      for (String photo : i.photos().stream().skip(1).toList())
-                        allPhotos.getChildren().add(image(photo, 330, 220));
-                      VBox buyerPreview = box(listingCard(preview, false));
-                      if (!i.description().isBlank())
-                        buyerPreview.getChildren().add(label(i.description()));
-                      String details = listingExtraDetails(preview);
-                      if (!details.isBlank()) buyerPreview.getChildren().add(label(details));
-                      if (!allPhotos.getChildren().isEmpty())
-                        buyerPreview.getChildren().add(allPhotos);
-                      popup("Buyer preview", buyerPreview);
+                      if (preview.text("status").isBlank()) preview.put("status", "DRAFT");
+                      showBuyerPreview(
+                          preview,
+                          "Unsaved editor preview. Unpublished listings show their appearance after approval.");
                     }),
                 button(
                     "Submit for review",
@@ -1953,6 +2404,35 @@ public final class MarketplaceApp extends Application {
                       + "\nClose and keep the last saved version?")) e.consume();
             }
         });
+  }
+
+  /**
+   * Append validated image contents and their original base names as one editor update.
+   *
+   * <pre>
+   * Args:
+   * - photos: The current ordered Base64 image contents, with the cover first.
+   * - names: Matching editor-local base names, or blanks for previously stored photos.
+   * - files: The selected JPG/PNG files; complete local paths are never used as labels.
+   *
+   * Returns:
+   * - No value; both lists change only after every selected image has passed validation.
+   * </pre>
+   */
+  private static void appendListingPhotos(
+      List<String> photos, List<String> names, List<File> files) {
+    if (photos.size() + files.size() > 6)
+      throw new IllegalArgumentException("Maximum six photos.");
+    List<String> loaded = new ArrayList<>(), loadedNames = new ArrayList<>();
+    for (File file : files)
+      try {
+        loaded.add(Photos.load(file.toPath()));
+        loadedNames.add(file.getName());
+      } catch (IOException e) {
+        throw new IllegalArgumentException(e);
+      }
+    photos.addAll(loaded);
+    names.addAll(loadedNames);
   }
 
   private void async(
@@ -2876,14 +3356,33 @@ public final class MarketplaceApp extends Application {
                         : "Add buyer / seller",
                     () -> registration(g::reload)),
                 button(
+                    "View selected user",
+                    () -> showUserDetail(service.userDetail(session, g.selected().number("id")))),
+                button(
                     "Edit selected user",
                     () -> {
-                      Row r = g.selected();
-                      TextField name = field(r.text("full_name"));
+                      Row r = service.userDetail(session, g.selected().number("id"));
+                      TextField name = field(r.text("full_name")),
+                          residence = field(r.text("residence")),
+                          location = field(r.text("location"));
+                      TextArea bio = new TextArea(r.text("bio"));
+                      bio.setWrapText(true);
+                      bio.setPrefRowCount(4);
                       CheckBox verified =
                           new CheckBox("HKUST Verified seller (admin-verified identity)");
                       verified.setSelected(r.number("verified") == 1);
-                      VBox form = box(named("Full name", name), verified);
+                      VBox form = box(named("Full name", name));
+                      if (r.is("role", "BUYER"))
+                        form.getChildren()
+                            .add(named("Residence hall / off-campus (optional)", residence));
+                      if (r.is("role", "SELLER"))
+                        form.getChildren()
+                            .addAll(
+                                named("Seller bio (optional)", bio),
+                                named("Preferred meet-up locations (optional)", location),
+                                verified,
+                                label(
+                                    "Identity verification is assigned after administrator review. It is not a rating or a guarantee of item quality."));
                       form.getChildren()
                           .add(
                               button(
@@ -2894,6 +3393,9 @@ public final class MarketplaceApp extends Application {
                                           session,
                                           r.number("id"),
                                           name.getText(),
+                                          residence.getText(),
+                                          bio.getText(),
+                                          location.getText(),
                                           verified.isSelected());
                                       g.reload();
                                       ((Stage) form.getScene().getWindow()).close();
@@ -2925,6 +3427,67 @@ public final class MarketplaceApp extends Application {
                             "Soft-delete accounts permanently? They cannot be restored. History is retained.",
                             r -> service.accountStatus(session, r.number("id"), "DELETED"),
                             g::reload))));
+  }
+
+  /**
+   * Display the selected account's role-specific profile and recent activity in its own window.
+   *
+   * <pre>
+   * Args:
+   * - account: The sanitized administrator-only account projection.
+   *
+   * Returns:
+   * - No value; the details window contains no credentials or session information.
+   * </pre>
+   */
+  private void showUserDetail(Row account) {
+    List<String> details =
+        new ArrayList<>(
+            List.of(
+                "Username: " + account.text("username"),
+                "Full name: " + account.text("full_name"),
+                "Role: " + account.text("role"),
+                "Status: " + account.text("status"),
+                "Created: " + date(account.get("created_at")),
+                "Last login: "
+                    + (account.get("last_login") == null
+                        ? "Never"
+                        : date(account.get("last_login"))),
+                "Listings: " + account.number("listings"),
+                "Deals: " + account.number("deals")));
+    if (account.is("role", "BUYER"))
+      details.add("Residence hall / off-campus: " + optionalAccountValue(account.text("residence")));
+    if (account.is("role", "SELLER")) {
+      details.add("Seller bio: " + optionalAccountValue(account.text("bio")));
+      details.add("Preferred meet-up locations: " + optionalAccountValue(account.text("location")));
+      details.add("HKUST Verified seller: " + (account.number("verified") == 1 ? "Yes" : "No"));
+    }
+    if (account.is("role", "ADMIN")) details.add("Admin level: " + account.text("admin_level"));
+    if (account.get("deleted_at") != null)
+      details.add("Deleted: " + date(account.get("deleted_at")));
+    details.add("\nRecent account activity:");
+    if (account.get("recent_activity") instanceof List<?> recent && !recent.isEmpty()) {
+      for (Object entry : recent)
+        if (entry instanceof Row activity)
+          details.add(
+              date(activity.get("created_at"))
+                  + " · "
+                  + activity.text("action")
+                  + (activity.text("details").isBlank() ? "" : " · " + activity.text("details")));
+    } else details.add("No recorded account activity.");
+    TextArea text = new TextArea(String.join("\n", details));
+    text.setEditable(false);
+    text.setWrapText(true);
+    text.setPrefRowCount(22);
+    VBox body = box(heading("Account details"));
+    if (!account.text("avatar").isBlank())
+      body.getChildren().add(image(account.text("avatar"), 140, 140));
+    body.getChildren().add(text);
+    popup("Account details", body);
+  }
+
+  private String optionalAccountValue(String value) {
+    return value.isBlank() ? "Not provided" : value;
   }
 
   private void reports() {

@@ -6,6 +6,11 @@ import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 
 final class Passwords {
+  static final String RULES =
+      "Password: 12-128 characters, uppercase, lowercase, digit and symbol; no whitespace.\n"
+          + "Supported ASCII symbols: ! \" # $ % & ' ( ) * + , - . / : ; < = > ? @ [ \\ ] ^ _ ` { | } ~\n"
+          + "Other non-letter/digit, non-whitespace characters also count as symbols.";
+
   static void validate(String value) {
     if (value == null
         || value.length() < 12
@@ -17,8 +22,7 @@ final class Passwords {
         || value
             .chars()
             .noneMatch(c -> !Character.isLetterOrDigit(c) && !Character.isWhitespace(c)))
-      throw new IllegalArgumentException(
-          "Password: 12-128 characters, uppercase, lowercase, digit and symbol; no whitespace.");
+      throw new IllegalArgumentException(RULES);
   }
 
   /**

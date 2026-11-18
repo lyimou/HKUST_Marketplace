@@ -55,7 +55,7 @@ class MarketplacePolicyRegressionTest {
         1000,
         maximum,
         "Library",
-        List.of());
+        ListingPhotoFixtures.one());
   }
 
   private long publish(String title, String type, long maximum) {

@@ -66,7 +66,7 @@ class MarketplaceServiceTest {
         1000,
         2592000,
         "Library",
-        List.of());
+        ListingPhotoFixtures.one());
   }
 
   long listing(String type) {
@@ -157,6 +157,23 @@ class MarketplaceServiceTest {
     assertEquals("Buyer", service.profile(buyer).text("full_name"));
     service.updateProfile(buyer, PASS, "New Name", "Hall I", "", "", "", "", "");
     assertEquals("New Name", service.profile(buyer).text("full_name"));
+  }
+
+  @Test
+  void registrationStoresOnlyTheOptionalFieldsForTheSelectedRole() {
+    service.register(
+        "optionalbuyer", "Optional Buyer", PASS, PASS, "BUYER", "Hall V", "Seller bio", "Library");
+    Row registeredBuyer = service.profile(service.login("optionalbuyer", PASS, "BUYER"));
+    assertEquals("Hall V", registeredBuyer.text("residence"));
+    assertEquals("", registeredBuyer.text("bio"));
+    assertEquals("", registeredBuyer.text("location"));
+
+    service.register(
+        "optionalseller", "Optional Seller", PASS, PASS, "SELLER", "Hall V", "Book seller", "Library");
+    Row registeredSeller = service.profile(service.login("optionalseller", PASS, "SELLER"));
+    assertEquals("", registeredSeller.text("residence"));
+    assertEquals("Book seller", registeredSeller.text("bio"));
+    assertEquals("Library", registeredSeller.text("location"));
   }
 
   @Test

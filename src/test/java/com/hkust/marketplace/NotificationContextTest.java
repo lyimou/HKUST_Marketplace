@@ -54,7 +54,7 @@ class NotificationContextTest {
             1000,
             0,
             "Library",
-            List.of());
+            ListingPhotoFixtures.one());
     long id = service.saveListing(seller, 0, sellerId, input, true, 0);
     if (approve)
       service.moderate(admin, id, true, "", service.detail(admin, id, false).number("revision"));

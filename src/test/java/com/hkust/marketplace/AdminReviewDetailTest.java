@@ -66,7 +66,7 @@ class AdminReviewDetailTest {
         price,
         7 * 86400,
         "Library",
-        List.of());
+        ListingPhotoFixtures.one());
   }
 
   private long review(String type) {

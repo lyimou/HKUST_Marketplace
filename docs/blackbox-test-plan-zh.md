@@ -75,6 +75,8 @@ $env:JAVA_HOME = 'D:\Java_env_comp3111'   # 其他機器換成實際 JDK 21+ 路
 
 從 **Create buyer / seller account** 開始。每次失敗後留在同一表單，只修正該欄；其他欄先固定為有效資料，避免另一個錯誤掩蓋本次條件。
 
+先確認角色對應欄位：BUYER 只顯示 **Residence hall / off-campus (optional, used for meet-up suggestions)**；SELLER 只顯示 **Preferred meet-up locations (optional)** 和 **Seller bio (optional)**。在同一表單來回切換角色，隱藏欄位不應留下空白版面；已輸入內容可保留供切回使用，但註冊時只儲存最後角色的適用欄位。此檢查對應 T1.1、T2.1／UC-04、UC-15，不需要額外建立帳號。
+
 | ID | 視窗 / 操作與具體輸入 | 預期結果 | 對應 |
 |---|---|---|---|
 | 01.01 | 建 B1：type=BUYER，username=`bb14_buyer1`，Full name 空白，兩個密碼先填 `CampusTest!2026`；Create account | 拒絕空姓名，不建立帳號；填回 `BB14 Buyer One` | T1.1 |
@@ -104,10 +106,16 @@ $env:JAVA_HOME = 'D:\Java_env_comp3111'   # 其他機器換成實際 JDK 21+ 路
 | 02.06 | W-B2 以 B2 正確 BUYER 登入 | 可使用 Admin 建立的帳號；與 B1 是不同使用者 | T1.2、T3.3 |
 | 02.07 | W-A 暫改登入 A1，查看 Manage users 的新增角色；嘗試編輯/停用 A0 | 可以管理 Buyer/Seller；沒有建立 ADMIN 的選項，管理其他 Admin 被拒絕 | T3.3（H）、UC-23 |
 | 02.08 | A1 嘗試透過 Manage users 編輯自己的帳號；再回 A0 | 要求使用 Manage profile，不允許自己管理自己；A0 仍可登入 | T3.3、T3.4 |
+| 02.09 | A0 選 S1 → View selected user | 新視窗顯示 seller bio、meet-up locations、狀態、建立／登入時間、listing／deal 數及最近活動；沒有密碼、password hash 或 session token | T3.3、UC-23 |
+| 02.10 | S1 → Edit selected user，bio=`BB14 admin-edited bio.`、locations=`Library`，Save 並確認；重開詳情；B2 同樣編輯 residence=`Hall II` | 各自的適用欄位保存並可重查；其他角色資料不被覆寫 | T3.3、UC-23 |
+| 02.11 | 分別開 B2、A1 的 Edit selected user，檢查後關閉 | Buyer／Admin 沒有 Verified seller checkbox、seller bio 或 seller meet-up 欄位；Buyer 有 residence | T3.3 |
+| 02.12 | 將主視窗縮到最小尺寸，在 Manage users 列表向右捲到底，再還原視窗 | 橫向捲軸可用，最右欄仍可查看，沒有不可到達的欄位 | NFR、T3.3 |
 
 ## 03．只用 S01 草稿測表單、照片和三種 AI 風格
 
 先不要建立其他商品，這樣失敗/取消是否留下多餘商品容易判斷。
+
+介面名稱已拆分：Seller 的 **View details** 查看已儲存的實際狀態／日期／原因，**View as buyer** 查看已儲存內容的買家外觀；編輯器的 **Preview as buyer** 使用目前輸入。後兩者共用 Buyer preview 視窗，並分別標明 Saved／Unsaved。未公開商品的 posting time 應為 `YYYY-MM-DD HH:mm:ss (after approval)`，不是空白或當下捏造的日期。
 
 | ID | S1 的操作 / 輸入 | 預期結果 | 對應 |
 |---|---|---|---|
@@ -117,8 +125,9 @@ $env:JAVA_HOME = 'D:\Java_env_comp3111'   # 其他機器換成實際 JDK 21+ 路
 | 03.04 | Description=`Used calculus textbook. Intact pages. No notes. Meet at Library.`；將 title 換 `title-161.txt`，再將 description 換 `description-5001.txt` 逐項提交 | 拒絕 161 / 5001 字元；修回原資料後可繼續，不丟其他欄 | T2.3 |
 | 03.05 | Price 逐項試空白、`-0.01`、`abc`、`80.001`、`1000000.01`，每次 Submit | 全部拒絕；最多兩位小數及範圍驗證明確；改回 `80` | T2.3 |
 | 03.06 | Second category 選與主類相同 Books，Submit；再改 Stationery | 同類被拒絕；不同類可以保存，主類/次類後面可搜尋 | T2.3（H） |
-| 03.07 | 空照片時 Preview as buyer | 可以零照片（題目只規定最多 6），有 placeholder；沒有 ID、零借期或空 optional 標籤 | T2.3（H）、T1.4 |
-| 03.08 | Add photos：選 photo-1.png、photo-2.jpg；Preview photo 逐張查看 | 兩格式都可用，顏色/編號可辨；原圖沒有被換掉 | T2.3（H） |
+| 03.07 | 空照片時 Preview as buyer | 未完成草稿可以零照片預覽，有 placeholder；沒有 ID、零借期或空 optional 標籤 | T2.3（H）、T1.4 |
+| 03.07a | 其他欄位有效、仍無照片，Submit for review 並確認 | 要求至少一張合法照片，不轉為 PENDING；仍可儲存無圖 DRAFT | T2.3、UC-16 |
+| 03.08 | Add photos：選 photo-1.png、photo-2.jpg；Preview photo 逐張查看 | 兩格式都可用，清單顯示原檔名及 Cover；原圖沒有被換掉 | T2.3（H） |
 | 03.09 | 分別選 fake-image.png、size-over-5MiB.png、over-25MP.png、wrong-extension.gif | 拒絕偽裝內容、>5 MiB、>25 MP、不支援格式；GIF 若先被選檔器阻止也記錄此結果；照片清單不增加壞檔 | T2.3（H） |
 | 03.10 | 選 size-exact-5MiB.png，成功後 Remove selected photo 移除 | 邊界檔可加入且可移除；原有兩張仍在 | T2.3（H） |
 | 03.11 | 加入 photo-3…photo-6 共達 6 張，再嘗試 photo-7 | 6 張成功，7 張被拒絕，原 6 張不丟失 | T2.3（H） |
@@ -166,7 +175,7 @@ AI 網路/配額失敗時記為 BLOCKED，手動填回固定 description 即可�
 | ID | 操作 / 輸入 | 預期結果 | 對應 |
 |---|---|---|---|
 | 05.01 | B1 Marketplace 搜尋 `BB14-` | 沒有未審商品；S1 能在 My listings 看到全部自己的 PENDING | T1.3、T2.5 |
-| 05.02 | A0 Review submissions 搜尋 S01，View as buyer / details，逐圖看 6 圖和完整說明 | 能核對標題、Seller username/full name、分類、type、meetup、submitted date/status、所有照片和內容 | T3.2（含 H） |
+| 05.02 | A0 Review submissions 搜尋 S01，View details，逐圖看 6 圖和完整說明 | 能核對標題、Seller username/full name、分類、type、meetup、submitted date/status、所有照片和內容；沒有買家交易按鈕 | T3.2（含 H） |
 | 05.03 | S01 Approve selected → Cancel，Buyer Refresh；再 Approve → 確認 | 取消仍 PENDING；確認後唯一一筆變 LIVE，Buyer 可見，S1 收批准通知 | T3.2、T1.3、T2.8 |
 | 05.04 | A0 選 R01，Reject selected，理由留空確認 | 拒絕空理由，仍 PENDING；不能靠空白字元繞過 | T3.2 |
 | 05.05 | Ctrl 多選 R01、R02 → Reject selected，輸入 `BB14 rejection: revise content.`，先 Cancel 最終確認，再重做確認 | 取消時兩筆均不變；確認後兩筆 REJECTED，理由保存，S1 收兩筆有理由的通知 | T3.2（H）、T2.8 |
@@ -352,7 +361,7 @@ LLM 總預算到這裡最多6次。若語義錯或產生幻覺，留下原始回
 |---|---|---|---|
 | 13.01 | A0 All listings 用seller=S1/S2、category、status=SOLD/LIVE/REJECTED篩選，清空後找S01 | 可管理各狀態、篩選正確，不僅待審 | T3.7（H） |
 | 13.02 | Admin編輯已SOLD的S01價格為99、描述加 `BB14 admin edit.`；記錄後檢查B1 Deal及聊天 | Listing可由Admin改；成交金額仍75、舊70/78/75訊息不變；不能改凍結的Seller/type/Deal條款 | T3.7、G4 |
-| 13.03 | A0多選S04/S05 → Bulk change location=`Atrium`，先Cancel再確認；Version history逐看 | Cancel不改；確認兩筆位置更新，版本有前後及操作者/時間。不要刪版本來測 | T3.7（H） |
+| 13.03 | A0多選S04/S05 → Bulk change location=`Atrium`，先Cancel再確認；Version history選紀錄 → View selected changes | Cancel不改；確認兩筆位置更新；表格為Date／Changed by／Changes，完整視窗有Before／After、可複製、操作者及時間，沒有原始JSON或Base64。不要刪版本來測 | T3.7（H） |
 | 13.04 | B1在My deals開SOLD S01、B2開GIVEN G01，Report listing先空理由、再各填 `BB14 completed-item issue.` | 空理由拒絕；公開SOLD/GIVEN仍可報，生成PENDING report，不自動下架。沒有題目未規定的任意截止天數 | T1.4、UC-14 |
 | 13.05 | A0 Reports逐筆Inspect target；Dismiss report先Cancel、再以 `BB14 dismissed after inspection.`確認 | 取消保留；確認有resolution，商品保持SOLD/GIVEN；真正reporter收到可讀結果 | T3.6、UC-25 |
 | 13.06 | B1收藏S03並保留open offer；B2僅在S03聊天，不offer。記錄兩人的S03移除通知數 | 建立「有active offer」和「chat-only」對照；避免只比較總未讀數 | T1.9 |
@@ -384,7 +393,7 @@ LLM 總預算到這裡最多6次。若語義錯或產生幻覺，留下原始回
 |---|---|---|---|
 | 15.01 | S1 My listings多選S04、S05、S01（SOLD），Delete selected，輸入 `BB14 seller bulk delete.`，最終Cancel | 三筆都不變，未確認操作不落庫 | T2.5（H）、G4 |
 | 15.02 | 同選擇再次確認刪除 | S04/S05 eligible刪除；S01保留，結果明確報告skipped/理由，不能整批靜默刪掉occupied | T2.5（H） |
-| 15.03 | S1看R01/R02的REJECTED及被移除S03，試View as buyer | 能看自己的狀態/原因和歷史；不能把Rejected當已Live或自行批准 | T2.5（H） |
+| 15.03 | S1看R01/R02的REJECTED及被移除S03，先View details，再View as buyer | Details 顯示實際狀態/原因和歷史；買家預覽另行標明核准後外觀，不會真的把Rejected改為Live或自行批准 | T2.5（H） |
 | 15.04 | S2登入My listings，搜尋S01、S04；嘗試從可見操作管理S1商品 | 不出現可編輯的S1私人商品；UI無跨Owner入口。API級結論仍見19章邊界 | T2.5、G1 |
 | 15.05 | 15.03查看完REJECTED後，A0 All listings多選R01/R02，Delete selected先Cancel，再以 `BB14 admin bulk cleanup.`確認 | Cancel兩筆不變；確認後兩筆一起軟刪除，Admin的批量刪除及歷史仍可追溯；不另建一次性商品 | T3.7（H） |
 
