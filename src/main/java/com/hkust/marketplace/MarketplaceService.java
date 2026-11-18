@@ -40,6 +40,7 @@ public final class MarketplaceService implements AutoCloseable {
           "Jockey Club Hall",
           "Off-campus");
   public static final List<String> CONDITIONS = List.of("NEW", "LIKE_NEW", "USED", "FOR_PARTS");
+  public static final List<String> LISTING_TYPES = List.of("SELL", "LEND", "GIVEAWAY");
   private static final Gson JSON = new Gson();
   private final Database db;
   private final Clock clock;
@@ -395,13 +396,14 @@ public final class MarketplaceService implements AutoCloseable {
 
   /**
    * Re-authenticate and atomically save permitted profile fields or a new password.
+   * Fields outside the current account's role are left unchanged.
    *
    * @param s the active account session
    * @param current the current password required to authorize any profile change
    * @param fullName the nonblank updated full name
-   * @param residence the updated residence or hall
+   * @param residence the updated buyer residence or hall
    * @param bio the updated seller biography
-   * @param location the updated preferred meet-up locations
+   * @param location the updated seller preferred meet-up locations
    * @param avatar Base64 JPG/PNG contents, or an empty string to remove the picture
    * @param password the new password, or an empty string to retain the existing password
    * @param confirm the matching new-password confirmation
@@ -436,9 +438,9 @@ public final class MarketplaceService implements AutoCloseable {
               c,
               "UPDATE users SET full_name=?,residence=?,bio=?,location=?,avatar=? WHERE id=?",
               fullName.strip(),
-              residence,
+              u.is("role", "BUYER") ? residence : u.text("residence"),
               u.is("role", "SELLER") ? bio : u.text("bio"),
-              location,
+              u.is("role", "SELLER") ? location : u.text("location"),
               avatar,
               u.number("id"));
           if (!password.isEmpty()) {
@@ -561,7 +563,7 @@ public final class MarketplaceService implements AutoCloseable {
   }
 
   private void validateListing(ListingInput i, boolean full) {
-    require(List.of("SELL", "LEND", "GIVEAWAY").contains(i.type()), "Select listing type.");
+    require(LISTING_TYPES.contains(i.type()), "Select listing type.");
     require(
         i.title().length() <= 160 && i.description().length() <= 5000,
         "Title/description too long.");
@@ -626,14 +628,83 @@ public final class MarketplaceService implements AutoCloseable {
   }
 
   public List<Row> listings(Session s, String scope) {
+    return listings(s, scope, null);
+  }
+
+  enum ListingSearchField {
+    TITLE_OR_SELLER,
+    TITLE,
+    SELLER
+  }
+
+  record BrowseFilters(
+      ListingSearchField field,
+      String term,
+      String category,
+      String type,
+      String condition,
+      String location,
+      Long minPrice,
+      Long maxPrice) {
+    BrowseFilters {
+      term = term.strip().toLowerCase(Locale.ROOT);
+      require(
+          (minPrice == null || minPrice >= 0)
+              && (maxPrice == null || maxPrice >= 0 && (minPrice == null || maxPrice >= minPrice)),
+          "Invalid price range.");
+    }
+
+    boolean matches(Row listing) {
+      String title = listing.text("title").toLowerCase(Locale.ROOT);
+      String seller =
+          (listing.text("seller") + " " + listing.text("seller_username")).toLowerCase(Locale.ROOT);
+      boolean searchMatches =
+          switch (field) {
+            case TITLE_OR_SELLER -> title.contains(term) || seller.contains(term);
+            case TITLE -> title.contains(term);
+            case SELLER -> seller.contains(term);
+          };
+      return searchMatches
+          && (category == null
+              || listing.is("category", category)
+              || listing.is("secondary_category", category))
+          && (type == null || listing.is("type", type))
+          && (condition == null || listing.is("item_condition", condition))
+          && (location == null || listing.is("location", location))
+          && ((minPrice == null && maxPrice == null)
+              || listing.is("type", "SELL")
+                  && (minPrice == null || listing.number("price_cents") >= minPrice)
+                  && (maxPrice == null || listing.number("price_cents") <= maxPrice));
+    }
+  }
+
+  /**
+   * Search the buyer's accessible listing scope and apply each selected filter.
+   *
+   * <pre>
+   * Args:
+   * - session: The authenticated buyer session.
+   * - scope: A listing feed, such as the marketplace, favourites or following.
+   * - filters: The selected fields and optional price bounds, in HKD cents.
+   *
+   * Returns:
+   * - Matching listings in feed order. Price bounds match only sale listings.
+   * </pre>
+   */
+  List<Row> browseListings(Session session, String scope, BrowseFilters filters) {
+    return listings(session, scope, Objects.requireNonNull(filters));
+  }
+
+  private List<Row> listings(Session s, String scope, BrowseFilters filters) {
     return db.transaction(
         c -> {
-          Row u = user(c, s);
+          Row u = filters == null ? user(c, s) : user(c, s, "BUYER");
           String sql =
               "SELECT l.*,u.full_name seller,u.username seller_username,u.status seller_status,u.verified,COALESCE((SELECT round(avg(score),2) FROM reviews WHERE seller_id=l.seller_id AND hidden=0),0) rating,(SELECT count(*) FROM requests WHERE listing_id=l.id) popularity FROM listings l JOIN users u ON u.id=l.seller_id";
           List<Row> all = query(c, sql + " ORDER BY popularity DESC,l.created_at DESC");
           List<Row> result = new ArrayList<>();
           for (Row l : all) {
+            if (filters != null && !filters.matches(l)) continue;
             boolean include;
             if (u.is("role", "ADMIN"))
               include = !scope.equals("pending") || l.is("status", "PENDING");

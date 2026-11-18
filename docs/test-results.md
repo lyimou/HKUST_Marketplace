@@ -1,6 +1,6 @@
 # Test Results
 
-Validation date: **2026-11-17** (Hong Kong).
+Validation date: **2026-11-18** (Hong Kong).
 Environment: **JDK 21.0.12, Maven Wrapper 3.9.6**.
 
 ## Reproduce
@@ -14,7 +14,7 @@ The corrected project completed a clean verification with **BUILD SUCCESS / exit
 
 The successful run used process-local `JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -Xms16m -Xmx256m` after an earlier JVM startup failed because Windows had insufficient paging-file capacity. Maven 3.9.6 was invoked directly from the Wrapper-downloaded cache to avoid an additional PowerShell startup. These resource settings do not change the application start scripts or system configuration.
 
-The first attempt on 2026-11-17 could not open localhost sockets inside the execution sandbox, preventing the AI mock server from starting. The final clean run used an environment permitting loopback connections and passed all cases. The tests still used dummy credentials and made no real-provider requests.
+The AI mock server requires localhost connections. The clean verification ran with loopback access, used dummy credentials and made no real-provider requests.
 
 ## Unit and integration tests
 
@@ -36,15 +36,15 @@ The first attempt on 2026-11-17 could not open localhost sockets inside the exec
 | MarketplaceAppRegressionTest | 21 | 0 | 0 | 0 |
 | MarketplaceCoverageTest | 10 | 0 | 0 | 0 |
 | MarketplacePolicyRegressionTest | 20 | 0 | 0 | 0 |
-| MarketplaceServiceTest | 29 | 0 | 0 | 0 |
+| MarketplaceServiceTest | 32 | 0 | 0 | 0 |
 | MessagePresentationTest | 16 | 0 | 0 | 0 |
 | NotificationContextTest | 7 | 0 | 0 | 0 |
 | PasswordRulesTest | 2 | 0 | 0 | 0 |
 | UiSmokeTest | 1 | 0 | 0 | 0 |
 | VersionHistoryPresentationTest | 9 | 0 | 0 | 0 |
-| **Total** | **318** | **0** | **0** | **0** |
+| **Total** | **321** | **0** | **0** | **0** |
 
-All 318 executed cases passed. This is the suite pass rate, not a claim that every input, UI interaction or real AI response is correct. The final clean verification completed at 2026-11-17T23:51:34+08:00 using JDK 21.0.12; earlier measurements describe earlier code or runs.
+All 321 executed cases passed. This is the suite pass rate, not a claim that every input, UI interaction or real AI response is correct. The final clean verification completed at 2026-11-18T18:35:46+08:00 using JDK 21.0.12; earlier measurements describe earlier code or runs.
 
 The JavaFX test waits for the native Windows resize event and asserts the actual scene width before testing the horizontal scrollbar. It also verifies ascending and descending ID sorting after Refresh, search and clearing search; the implementation explicitly restores JavaFX's sort order when replacing the displayed items.
 
@@ -54,20 +54,22 @@ The following counters are taken directly from the top-level `target/site/jacoco
 
 | Scope | Line coverage | Branch coverage |
 |---|---:|---:|
-| **Overall** | **84.67%** (3335/3939) | **79.90%** (1479/1851) |
-| `MarketplaceService` | **99.81%** (1057/1059) | **92.22%** (557/604) |
+| **Overall** | **84.88%** (3414/4022) | **80.06%** (1558/1946) |
+| `MarketplaceService` | **99.81%** (1063/1065) | **92.51%** (568/614) |
 | `Database` | **89.86%** (62/69) | **100.00%** (16/16) |
 | `Exports` | **98.39%** (122/124) | **96.88%** (62/64) |
 | `Passwords` | **82.14%** (23/28) | **95.00%** (19/20) |
 | `Photos` | **87.50%** (28/32) | **83.33%** (30/36) |
-| `MarketplaceApp` | **74.71%** (1619/2167) | **68.50%** (622/908) |
+| `MarketplaceApp` | **75.16%** (1649/2194) | **69.96%** (638/912) |
 | `AiClient` | **95.49%** (127/133) | **96.15%** (75/78) |
 | `ConversationPane` | **92.31%** (108/117) | **72.22%** (13/18) |
 | `MessagePresentation` | **100.00%** (39/39) | **100.00%** (23/23) |
 
-**Overall branch coverage is 79.90%, above the 65% requirement.**
+**Overall branch coverage is 80.06%, above the 65% requirement.**
 
 ## What changed
+
+- Latest browse and profile regressions check that price bounds apply only to sale listings, scoped search matches only the selected field, and profile changes respect role. JavaFX exercises read-only quick preview, top-of-window details with a scrollbar, column search, fixed filter options and notification context in the detail window only.
 
 - `GridSortPresentationTest` adds eight cases for numeric IDs, precise large numbers, prices, ratings, quantities, durations, timestamps, boolean values and missing/inapplicable data. Titles and usernames retain textual sorting. The real UI tests sort IDs beyond 9 and retain the header selection and direction through Refresh and search changes.
 - `ListingDetailPresentationTest` adds six cases for shared saved/unsaved buyer previews, unpublished date placeholders, actual publication dates, public versus moderation details and role-specific metadata. The JavaFX test opens administrator details and unsaved buyer previews through the actual buttons.

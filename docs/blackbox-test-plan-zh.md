@@ -186,7 +186,7 @@ AI 網路/配額失敗時記為 BLOCKED，手動填回固定 description 即可�
 | ID | 操作 / 輸入 | 預期結果 | 對應 |
 |---|---|---|---|
 | 06.01 | B1 觀察 S01 卡片、Quick preview、Open details | 標題、S1、Books、SELL、HK$80、USED、Library、posted、LIVE、封面 2、HKUST badge、未評分提示正確；細節完整 | T1.3、T1.4 |
-| 06.02 | S1 View as buyer 記下 Views=v；B1 Quick preview 關閉，再由 S1 重開看 Views；接著 B1 Open details 一次再看 | Quick preview、Seller 自看不加；Buyer 成功打開完整詳情增加 1 | T1.3、技術要求 view count |
+| 06.02 | S1 View as buyer 記下 Views=v；B1 Quick preview 關閉，再由 S1 重開看 Views；接著 B1 Open details 一次再看 | Quick preview 無交易、聊天或收藏按鈕；完整詳情由頂部開啟；Quick preview、Seller 自看不加；Buyer 成功打開完整詳情增加 1 | T1.3、技術要求 view count |
 | 06.03 | B1 收藏 S01；My favourites → Open details；取消收藏→Refresh→再收藏 | 保存/移除即時正確，仍指向同一商品，不建立副本 | T1.6、T1.4 |
 | 06.04 | B1 在 S01 詳情勾 Follow seller；Following feed 開詳情；取消 follow、刷新，再跟隨 | 現有 S1 商品進/離 feed；保持最後為跟隨，供新商品通知測試 | T1.6、T1.4 |
 | 06.05 | B1 Category bookmarks 勾 Stationery、Books；Browse bookmarked categories；取消 Books 再看 | S01 可因次分類 Stationery 被找到；儲存後重登入仍在 | T1.6（H）、T2.3（H） |
@@ -196,6 +196,9 @@ AI 網路/配額失敗時記為 BLOCKED，手動填回固定 description 即可�
 | 06.09 | B1 再從詳情/Conversations 重開同一 S01 Chat，搜尋 `PRIVATE`、`REPLY`、不存在字串、Clear search | 仍是同一歷史，不重建會話；搜尋正確、空結果清楚、清除後恢復 | T1.5 |
 | 06.10 | B1 Send 空白；再貼 message-4001.txt 發送；改貼 message-4000.txt 發送，捲到 BB14-END | 前兩次失敗且草稿不丟；4000 字元可讀到結尾、可複製，沒有省略後無法查看的內容 | T1.5、NFR |
 | 06.11 | B1 登出/登入，再搜尋長訊息結尾與最初 PRIVATE | 全部保留，跨重啟/登入可搜尋 | T1.5、G5 |
+| 06.12 | B1 在 Marketplace 只填 Max HK$=`100`，點 Search / refresh；再清空價格並重新搜尋 | S01（HK$80）可見、S03（HK$120）不見，LEND／GIVEAWAY 都不會被當成零價；清空後其他類型可再出現 | T1.3、UC-05 |
+| 06.13 | B1 在 Marketplace 選 **Title** 搜尋 S1 的 username，再改 **Seller** 並重新搜尋；A0 在 All listings 比較 **All displayed columns** 與 **Title** 搜尋 `Books` | Title 不會比對賣家或分類；Seller 能找到 S1 的刊登；All displayed columns 能找到分類為 Books 的刊登 | T1.3、T3.7（H） |
+| 06.14 | A0 在 Pending submissions 選一個目前沒有刊登的分類或類型，清空搜尋，再 Refresh | 選項仍可選並保留；表格顯示空結果。選回 All 恢復原列表 | T3.2（H） |
 
 ## 07．在 Buyer 已跟隨之後批量批准，其餘篩選一次完成
 
@@ -378,8 +381,8 @@ LLM 總預算到這裡最多6次。若語義錯或產生幻覺，留下原始回
 
 | ID | 操作 / 輸入 | 預期結果 | 對應 |
 |---|---|---|---|
-| 14.01 | 每個角色開Notification board，核對分類、時間、message/context及badge；普通角色Read/view | 內容完整可讀，沒有系統會話/Deal/request編號、ref id欄；Urgent/Read為Yes/No；真正商品名#123保留 | T1.9、T2.8、T3.6 |
-| 14.02 | 用S03下架/借用提醒等urgent與一般通知比較順序、反白；改category/urgent/日期/搜尋 | Urgent在前、篩選和日期實際有效，不是只改標籤 | T1.9（H）、T2.8（H）、T3.6（H） |
+| 14.01 | 每個角色開Notification board，核對分類、時間、Message 及 badge；列表無 Context 欄，按 Read / view 才看到詳細背景 | 內容完整可讀，沒有系統會話/Deal/request編號、ref id欄；Urgent/Read為Yes/No；真正商品名#123保留 | T1.9、T2.8、T3.6 |
+| 14.02 | 用S03下架/借用提醒等urgent與一般通知比較順序、反白；改category/urgent/日期/搜尋；再開啟 Show archived，選一個目前沒有記錄的類別 | Urgent在前；篩選和日期有效；適用於該角色的分類及 Yes/No 仍可選，沒有符合的記錄時顯示空結果 | T1.9（H）、T2.8（H）、T3.6（H） |
 | 14.03 | 記badge U，選一筆未讀 Read/view，再Mark selected read同一筆 | 未讀減1且不重複減；其他角色badge不被錯改；輪詢更新容許數秒 | T1.9、T2.8、T3.6 |
 | 14.04 | Archive selected；主列表消失，Show archived後找到；Restore | 分類/內容/時間保留；restore回主列表，沒有生成另一筆新通知 | T1.9、T2.8、T3.6 |
 | 14.05 | 選一筆非關鍵通知Delete，先Cancel再確認，重登入 | Cancel仍在；確認後主/archived都不再顯示。不要刪掉尚未截圖的關鍵證據 | T1.9、T2.8、T3.6 |
@@ -405,11 +408,11 @@ LLM 總預算到這裡最多6次。若語義錯或產生幻覺，留下原始回
 |---|---|---|---|
 | 16.01 | B1 Manage profile改Full name=`BB14 Buyer One Updated`、Residence=`Hall I`；current password空/錯、姓名空分別Save | 全拒絕，不部分保存；新姓名可見不等於已落庫，要重開核對 | T1.8（H） |
 | 16.02 | B1選photo-1.png作頭像，試fake-image及>5MiB檔，current password用有效值保存；重登入，再Remove picture並保存 | 有效頭像保存/移除，無效拒絕，不清掉既有資料；驗證current password | T1.8（optional H） |
-| 16.03 | S1 profile改name=`BB14 Seller One Updated`、Bio=`BB14 updated seller bio.`、locations=`Library, Atrium`，錯current拒絕再正確保存；有效/壞avatar也測一次 | Seller資料及照片重開保留；Buyer看到新Seller名字/bio，無跨帳號污染 | T2.7（H） |
+| 16.03 | S1 profile改name=`BB14 Seller One Updated`、Bio=`BB14 updated seller bio.`、locations=`Library, Atrium`，錯current拒絕再正確保存；有效/壞avatar也測一次 | 表單沒有 Residence；Seller資料及照片重開保留；Buyer看到新Seller名字/bio，無跨帳號污染 | T2.7（H）、UC-02 |
 | 16.04 | W-B2暫以B1登入形成第二session；W-B1 profile依次試弱新密碼、confirm不同，最後 `CampusNext!2026` 並有效current | 強度meter隨輸入更新；錯誤不改密碼；成功後本視窗回登入 | T1.8（H） |
 | 16.05 | 第二個B1視窗Refresh/開受保護頁；再用舊/新密碼登入 | 另一session也失效；舊密碼失敗，新密碼成功；W-B2重新登入B2 | T1.8（H）、G1 |
 | 16.06 | S1同樣開兩session，用有效current改為 `CampusNext!2026`，核對舊/新密碼及第二窗；之後多餘窗關掉 | Seller同樣全session撤銷，商品/歷史不丟 | T2.7（H） |
-| 16.07 | W-A與暫用W-B2同時登入A1；W-A Manage profile改name=`BB14 Admin Updated`，選photo-2.jpg並試fake-image拒絕；錯current、弱密碼、confirm不同各測；有效後改新密碼CampusNext!2026 | Admin同樣驗證/強度回饋；有效頭像保存、壞圖不取代；改密碼後兩個session失效，舊密碼不行、新密碼可用。W-A回A0、W-B2回B2 | T3.4（H） |
+| 16.07 | W-A與暫用W-B2同時登入A1；W-A Manage profile改name=`BB14 Admin Updated`，選photo-2.jpg並試fake-image拒絕；錯current、弱密碼、confirm不同各測；有效後改新密碼CampusNext!2026 | 表單沒有 Residence、Bio 或 meet-up locations；有效頭像保存、壞圖不取代；改密碼後兩個session失效，舊密碼不行、新密碼可用。W-A回A0、W-B2回B2 | T3.4（H）、UC-02 |
 | 16.08 | B2 profile新密碼=`Aa1!xxxxxxxx`（12字元），有效current保存並重新登入；再改為password-128.txt內容 | 12與128兩個實際保存邊界成功，舊密碼失效 | T1.8、密碼規則 |
 | 16.09 | B2嘗試改成password-129.txt，用目前128字元作current；拒絕後重登入 | 129拒絕且128仍可用，沒有部分改密碼。後續B2用128字元 | T1.8 |
 

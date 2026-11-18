@@ -76,6 +76,61 @@ class MarketplaceServiceTest {
     return id;
   }
 
+  private long browseListing(String title, String type, long price) {
+    MarketplaceService.ListingInput fixture =
+        new MarketplaceService.ListingInput(
+            title,
+            "Books",
+            "Stationery",
+            type,
+            "USED",
+            "For campus use",
+            price,
+            86400,
+            "Library",
+            ListingPhotoFixtures.one());
+    long id = service.saveListing(seller, 0, sellerId, fixture, true, 0);
+    service.moderate(admin, id, true, "", service.detail(admin, id, false).number("revision"));
+    return id;
+  }
+
+  private List<Long> browseMatches(
+      MarketplaceService.ListingSearchField field, String term, Long minimum, Long maximum) {
+    return service.browseListings(
+            buyer,
+            "all",
+            new MarketplaceService.BrowseFilters(field, term, null, null, null, null, minimum, maximum))
+        .stream()
+        .map(row -> row.number("id"))
+        .toList();
+  }
+
+  @Test
+  void buyerPriceBoundsOnlyApplyToSales() {
+    long affordable = browseListing("Exam guide", "SELL", 1000);
+    long expensive = browseListing("Lecture notes", "SELL", 2000);
+    browseListing("Library textbook", "LEND", 0);
+    browseListing("Spare notebook", "GIVEAWAY", 0);
+    MarketplaceService.ListingSearchField all = MarketplaceService.ListingSearchField.TITLE_OR_SELLER;
+    assertEquals(4, browseMatches(all, "", null, null).size());
+    assertEquals(List.of(affordable), browseMatches(all, "", null, 1000L));
+    assertEquals(List.of(expensive), browseMatches(all, "", 2000L, null));
+  }
+
+  @Test
+  void buyerListingSearchCanRestrictTheField() {
+    long books = browseListing("Books for class", "SELL", 1000);
+    browseListing("Lecture notes", "SELL", 2000);
+    MarketplaceService.ListingSearchField title = MarketplaceService.ListingSearchField.TITLE;
+    MarketplaceService.ListingSearchField seller = MarketplaceService.ListingSearchField.SELLER;
+    MarketplaceService.ListingSearchField all = MarketplaceService.ListingSearchField.TITLE_OR_SELLER;
+    assertEquals(List.of(books), browseMatches(title, "BOoks", null, null));
+    assertTrue(browseMatches(title, "seller", null, null).isEmpty());
+    assertTrue(browseMatches(seller, "books", null, null).isEmpty());
+    assertEquals(2, browseMatches(seller, "seller", null, null).size());
+    assertEquals(2, browseMatches(all, "seller", null, null).size());
+  }
+
   long request(long listing, MarketplaceService.Session session) {
     return service.propose(
         session,
@@ -157,6 +212,29 @@ class MarketplaceServiceTest {
     assertEquals("Buyer", service.profile(buyer).text("full_name"));
     service.updateProfile(buyer, PASS, "New Name", "Hall I", "", "", "", "", "");
     assertEquals("New Name", service.profile(buyer).text("full_name"));
+  }
+
+  @Test
+  void selfServiceProfileUpdatesOnlyRoleSpecificFields() {
+    service.updateProfile(buyer, PASS, "Updated Buyer", "Hall I", "Bio", "Atrium", "", "", "");
+    Row buyerProfile = service.profile(buyer);
+    assertEquals("Hall I", buyerProfile.text("residence"));
+    assertEquals("", buyerProfile.text("bio"));
+    assertEquals("", buyerProfile.text("location"));
+
+    service.updateProfile(seller, PASS, "Updated Seller", "Hall I", "Bio", "Atrium", "", "", "");
+    Row sellerProfile = service.profile(seller);
+    assertEquals("", sellerProfile.text("residence"));
+    assertEquals("Bio", sellerProfile.text("bio"));
+    assertEquals("Atrium", sellerProfile.text("location"));
+
+    service.updateProfile(
+        admin, "AdminDemo!2026", "Updated Admin", "Hall I", "Bio", "Atrium", "", "", "");
+    Row adminProfile = service.profile(admin);
+    assertEquals("Updated Admin", adminProfile.text("full_name"));
+    assertEquals("", adminProfile.text("residence"));
+    assertEquals("", adminProfile.text("bio"));
+    assertEquals("", adminProfile.text("location"));
   }
 
   @Test

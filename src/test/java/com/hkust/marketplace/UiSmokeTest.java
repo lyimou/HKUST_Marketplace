@@ -117,6 +117,18 @@ class UiSmokeTest {
                     assertNavigation(stage.getScene().getRoot(), initialPage);
                     findButton(stage.getScene().getRoot(), "Manage profile").fire();
                     assertNavigation(stage.getScene().getRoot(), "Manage profile");
+                    List<String> profileLabels =
+                        nodes(stage.getScene().getRoot()).stream()
+                            .filter(Label.class::isInstance)
+                            .map(node -> ((Label) node).getText())
+                            .toList();
+                    assertEquals(
+                        role.equals("BUYER"),
+                        profileLabels.contains("Residence hall / off-campus (optional)"));
+                    assertFalse(profileLabels.contains("Residence / hall"));
+                    assertEquals(role.equals("SELLER"), profileLabels.contains("Bio"));
+                    assertEquals(
+                        role.equals("SELLER"), profileLabels.contains("Preferred meet-up locations"));
                     findButton(stage.getScene().getRoot(), initialPage).fire();
                     assertNavigation(stage.getScene().getRoot(), initialPage);
                     capture(stage.getScene(), dir.resolve(role + "-dashboard.png"));
@@ -235,10 +247,8 @@ class UiSmokeTest {
                       if (node instanceof TableView<?> table) {
                         assertTrue(
                             table.getColumns().stream()
-                                .noneMatch(c -> List.of("id", "ref_id").contains(c.getUserData())));
-                        assertTrue(
-                            table.getColumns().stream()
-                                .anyMatch(c -> "context".equals(c.getUserData())));
+                                .noneMatch(
+                                    c -> List.of("id", "ref_id", "context").contains(c.getUserData())));
                         assertTrue(
                             table.getColumns().stream()
                                 .anyMatch(c -> "display_message".equals(c.getUserData())));
@@ -249,18 +259,23 @@ class UiSmokeTest {
                                 row.text("display_message")
                                     .matches("(?s).*(?:Borrow|Deal|conversation|Report) #\\d+.*"));
                           }
-                          if (!table.getItems().isEmpty()) {
-                            table.getSelectionModel().selectFirst();
-                            inspectActionDialog(
-                                () -> findButton(stage.getScene().getRoot(), "Read / view").fire(),
-                                text -> {
+                        }
+                        if (!table.getItems().isEmpty()) {
+                          table.getSelectionModel().selectFirst();
+                          Row selectedNotice = (Row) table.getSelectionModel().getSelectedItem();
+                          inspectActionDialog(
+                              () -> findButton(stage.getScene().getRoot(), "Read / view").fire(),
+                              text -> {
+                                assertTrue(text.contains(selectedNotice.text("display_message")));
+                                assertFalse(selectedNotice.text("context").isBlank());
+                                assertTrue(text.contains(selectedNotice.text("context")));
+                                if (!role.equals("ADMIN")) {
                                   assertFalse(
-                                      text.matches(
-                                          "(?s).*(?:Borrow|Deal|conversation|Report) #\\d+.*"));
+                                      text.matches("(?s).*(?:Borrow|Deal|conversation|Report) #\\d+.*"));
                                   assertFalse(text.contains("NEW_MESSAGE"));
-                                },
-                                dir.resolve(role + "-notification-details.png"));
-                          }
+                                }
+                              },
+                              dir.resolve(role + "-notification-details.png"));
                         }
                       }
                     @SuppressWarnings("unchecked")
@@ -276,6 +291,18 @@ class UiSmokeTest {
                     assertTrue(
                         urgentFilter.getItems().stream()
                             .noneMatch(v -> v.equals("0") || v.equals("1")));
+                    assertTrue(urgentFilter.getItems().containsAll(List.of("Yes", "No")));
+                    ComboBox<?> categoryFilter =
+                        nodes(stage.getScene().getRoot()).stream()
+                            .filter(n -> n instanceof ComboBox<?> c && "category".equals(c.getPromptText()))
+                            .map(n -> (ComboBox<?>) n)
+                            .findFirst()
+                            .orElseThrow();
+                    assertTrue(
+                        categoryFilter.getItems().contains(
+                            role.equals("BUYER")
+                                ? "Borrow reminder"
+                                : role.equals("SELLER") ? "Rating received" : "Report update"));
                     if (role.equals("BUYER")) {
                       DatePicker picker =
                           nodes(stage.getScene().getRoot()).stream()
@@ -772,6 +799,21 @@ class UiSmokeTest {
         .filter(node -> node instanceof TextField field
             && "Search all displayed fields".equals(field.getPromptText()))
         .findFirst().orElseThrow();
+    ComboBox<String> column = (ComboBox<String>) nodes(root).stream()
+        .filter(node -> node instanceof ComboBox<?> && "Search column".equals(node.getAccessibleText()))
+        .findFirst().orElseThrow();
+    assertTrue(column.getItems().containsAll(List.of("username", "full_name")));
+    assertFalse(column.getItems().contains("password_hash"));
+    assertTrue(nodes(root).stream().filter(node -> node instanceof ComboBox<?>)
+        .map(node -> (ComboBox<?>) node)
+        .anyMatch(filter -> filter.getItems().containsAll(List.of("ACTIVE", "DEACTIVATED", "DELETED"))));
+    search.setText("ui-sort-buyer-one");
+    assertEquals(1, table.getItems().size());
+    column.setValue("full_name");
+    assertTrue(table.getItems().isEmpty());
+    column.setValue("username");
+    assertEquals(1, table.getItems().size());
+    column.setValue("All displayed columns");
     search.setText("ui");
     assertEquals(List.of(id), new ArrayList<>(table.getSortOrder()));
     assertTrue(table.getItems().size() > 1);
@@ -1004,6 +1046,23 @@ class UiSmokeTest {
             0);
     Row submitted = service.detail(admin, loan, false);
     service.moderate(admin, loan, true, "", submitted.number("revision"));
+    long views = service.detail(buyer, loan, false).number("view_count");
+    call(app, "quickPreview", loan);
+    Stage quick = popupStage("Quick preview");
+    assertTrue(nodes(quick.getScene().getRoot()).stream()
+        .noneMatch(node -> node instanceof Button || node instanceof CheckBox));
+    assertEquals(views, service.detail(buyer, loan, false).number("view_count"));
+    quick.close();
+    call(app, "detail", loan, true);
+    Stage open = popupStage("Listing details");
+    open.setHeight(350);
+    settleWindowResize();
+    ScrollPane listingScroll = (ScrollPane) open.getScene().getRoot();
+    assertTrue(listingScroll.getContent().getBoundsInLocal().getHeight()
+        > listingScroll.getViewportBounds().getHeight());
+    assertEquals(listingScroll.getVmin(), listingScroll.getVvalue());
+    assertEquals(views + 1, service.detail(buyer, loan, false).number("view_count"));
+    open.close();
     call(app, "proposal", service.detail(buyer, loan, false), (Row) null);
     Stage dialog = popupStage("Proposal");
     assertTrue(
@@ -1101,7 +1160,7 @@ class UiSmokeTest {
     service.saveAssociation(buyer, "favourite", Long.toString(loan), true);
     service.removeListing(admin, loan, "Removed during UI regression", false);
     call(app, "detail", loan, false);
-    Stage historical = popupStage("Quick preview");
+    Stage historical = popupStage("Listing details");
     assertTrue(findButton(historical.getScene().getRoot(), "Report listing").isDisabled());
     assertEquals(
         1,

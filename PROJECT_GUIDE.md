@@ -120,13 +120,15 @@ My listings defaults to PENDING submissions first. The table still permits its u
 
 ### 3.2 Buyer browses and buys
 
-1. Sign in as BUYER and open **Marketplace**. Search by title/seller; filter by category (including secondary category), type, price, condition and meet-up location.
-2. **Quick preview** does not increase the view count. **Open details** increases it once per successful opening. Seller/admin previews do not increase it.
+1. Sign in as BUYER and open **Marketplace**. Choose **Title**, **Seller**, or both; filter by category (including secondary category), type, price, condition and meet-up location. Setting a minimum or maximum price shows sale listings only. Fixed filters remain available even when the current results are empty.
+2. **Quick preview** shows the listing photos and key information. **Open details** starts at the top and is where you can make an offer or request, chat, save the listing, and review other available actions. Only a buyer opening full details increases the view count.
 3. The detail view shows all photos, description, status, seller average rating, the admin-verified HKUST badge, report and favourite controls. It displays the title/cover once and omits empty optional labels; maximum lending duration appears only for LEND items.
 4. For a SELL listing, click **Make offer**, enter a price, and confirm the item, amount and meet-up location. The request appears in **My deals & requests**.
 5. The seller uses **Incoming requests** to accept, decline or counter. The seller can accept only the buyer's original PENDING request; a seller cannot accept their own counter.
 6. The buyer may accept the latest counter or **Withdraw / decline counter**. The system rechecks request revision, listing availability and quotas; stale counters cannot be accepted.
 7. After acceptance the listing becomes SOLD and an ACTIVE/BOUGHT deal is created. Other open requests are cancelled. The buyer clicks **Complete / self-return**, confirms receipt, then submits a 1–5 star review.
+
+On pages with tables, choose a displayed column beside the search box to search just that field. On the **Notification board**, choose **Read / view** to see the full message and its related context.
 
 Buyer/seller confirmations identify the item and other party rather than a request ID. Sale confirmations show the price, borrowing confirmations show dates/duration, and giveaways show free collection. Transaction tables show the other party instead of repeating the current account; administrator records still retain both parties.
 

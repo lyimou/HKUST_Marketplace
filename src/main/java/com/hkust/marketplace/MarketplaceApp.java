@@ -577,6 +577,10 @@ public final class MarketplaceApp extends Application {
   }
 
   private void popup(String title, Node body) {
+    popup(title, body, false);
+  }
+
+  private void popup(String title, Node body, boolean startAtTop) {
     Stage popup = new Stage();
     popup.initOwner(stage);
     popup.setTitle(title);
@@ -585,7 +589,12 @@ public final class MarketplaceApp extends Application {
     Scene s = new Scene(scroll, 860, 720);
     s.getStylesheets().add(getClass().getResource("/app.css").toExternalForm());
     popup.setScene(s);
+    if (startAtTop) {
+      scroll.setFocusTraversable(true);
+      scroll.requestFocus();
+    }
     popup.show();
+    if (startAtTop) scroll.setVvalue(scroll.getVmin());
   }
 
   private void login() {
@@ -802,8 +811,11 @@ public final class MarketplaceApp extends Application {
   private final class Grid {
     final VBox node = new VBox(10);
     final TableView<Row> table = new TableView<>();
+    private static final String ALL_SEARCH_COLUMNS = "All displayed columns";
     final TextField search = field("");
+    final ComboBox<String> searchColumn = combo(List.of(ALL_SEARCH_COLUMNS), ALL_SEARCH_COLUMNS);
     final Map<String, ComboBox<String>> filters = new LinkedHashMap<>();
+    final Map<String, List<String>> filterDefaults = new LinkedHashMap<>();
     final DatePicker from = datePicker(null), to = datePicker(null);
     final Supplier<List<Row>> source;
     final String dateColumn;
@@ -814,7 +826,19 @@ public final class MarketplaceApp extends Application {
       this.dateColumn = dateColumn;
       search.setPromptText("Search all displayed fields");
       search.setPrefWidth(250);
-      FlowPane controls = flow(search, button("Refresh", this::reload));
+      searchColumn.setAccessibleText("Search column");
+      searchColumn.setConverter(new StringConverter<>() {
+        @Override
+        public String toString(String name) {
+          return name == null || ALL_SEARCH_COLUMNS.equals(name) ? name : columnTitle(name);
+        }
+
+        @Override
+        public String fromString(String text) {
+          return text;
+        }
+      });
+      FlowPane controls = flow(searchColumn, search, button("Refresh", this::reload));
       if (dateColumn != null) controls.getChildren().addAll(label("From"), from, label("To"), to);
       node.getChildren().addAll(controls, label(MULTI_SELECT_HELP), table);
       node.setMinWidth(0);
@@ -860,6 +884,12 @@ public final class MarketplaceApp extends Application {
                     : name.equals("id") ? 65 : 140);
         table.getColumns().add(col);
       }
+      table.getColumns().forEach(column -> searchColumn.getItems().add((String) column.getUserData()));
+      searchColumn.valueProperty().addListener((o, a, b) -> {
+        search.setPromptText(b == null || ALL_SEARCH_COLUMNS.equals(b)
+            ? "Search all displayed fields" : "Search " + columnTitle(b));
+        apply();
+      });
       search.textProperty().addListener((o, a, b) -> apply());
       from.valueProperty().addListener((o, a, b) -> apply());
       to.valueProperty().addListener((o, a, b) -> apply());
@@ -880,7 +910,13 @@ public final class MarketplaceApp extends Application {
       reload();
     }
 
-    void filter(String name) {
+    void filter(String name, String... choices) {
+      filter(name, List.of(choices));
+    }
+
+    /** Add the known choices for a column before including any values from existing records. */
+    void filter(String name, Collection<String> choices) {
+      filterDefaults.put(name, List.copyOf(choices));
       ComboBox<String> f = combo(List.of("All"), "All");
       f.setPromptText(name);
       filters.put(name, f);
@@ -892,11 +928,13 @@ public final class MarketplaceApp extends Application {
     void options() {
       for (var entry : filters.entrySet()) {
         String selected = entry.getValue().getValue();
-        TreeSet<String> values = new TreeSet<>();
+        TreeSet<String> values = new TreeSet<>(filterDefaults.get(entry.getKey()));
         for (Row r : all)
           if (!display(r, entry.getKey()).isBlank()) values.add(display(r, entry.getKey()));
-        entry.getValue().setItems(FXCollections.observableArrayList("All"));
-        entry.getValue().getItems().addAll(values);
+        List<String> items = new ArrayList<>();
+        items.add("All");
+        items.addAll(values);
+        if (!entry.getValue().getItems().equals(items)) entry.getValue().getItems().setAll(items);
         entry
             .getValue()
             .setValue(entry.getValue().getItems().contains(selected) ? selected : "All");
@@ -910,17 +948,18 @@ public final class MarketplaceApp extends Application {
     }
 
     void apply() {
-      String term = search.getText().toLowerCase(Locale.ROOT);
+      String term = search.getText().strip().toLowerCase(Locale.ROOT);
+      String selectedColumn = searchColumn.getValue();
+      boolean allColumns = selectedColumn == null || ALL_SEARCH_COLUMNS.equals(selectedColumn);
       List<Row> filtered =
           all.stream()
               .filter(
                   r ->
-                      table.getColumns().stream()
-                          .anyMatch(
-                              c ->
-                                  display(r, (String) c.getUserData())
-                                      .toLowerCase(Locale.ROOT)
-                                      .contains(term)))
+                      term.isEmpty()
+                          || (allColumns
+                              ? table.getColumns().stream().anyMatch(c ->
+                                  display(r, (String) c.getUserData()).toLowerCase(Locale.ROOT).contains(term))
+                              : display(r, selectedColumn).toLowerCase(Locale.ROOT).contains(term)))
               .filter(
                   r ->
                       filters.entrySet().stream()
@@ -949,6 +988,14 @@ public final class MarketplaceApp extends Application {
       directions.forEach(TableColumn::setSortType);
       table.getSortOrder().setAll(sortOrder);
       table.sort();
+    }
+
+    String exportSearch() {
+      String text = search.getText().strip();
+      String column = searchColumn.getValue();
+      return text.isEmpty() || column == null || ALL_SEARCH_COLUMNS.equals(column)
+          ? text
+          : columnTitle(column) + " = " + text;
     }
 
     Row selected() {
@@ -1055,7 +1102,7 @@ public final class MarketplaceApp extends Application {
                   requireCurrentSession(captured);
                   Exports.write(
                       file.toPath(),
-                      exportTitle(title, grid.search.getText(), period.get(), filters),
+                      exportTitle(title, grid.exportSearch(), period.get(), filters),
                       rows,
                       cols);
                   info("Saved: " + file);
@@ -1128,8 +1175,13 @@ public final class MarketplaceApp extends Application {
             () -> service.listings(session, scope),
             scope.equals("pending") ? "submitted_at" : "created_at",
             listingColumns.toArray(String[]::new));
-    for (String col : List.of("status", "type", "category")) g.filter(col);
-    if (me.is("role", "ADMIN")) g.filter("seller");
+    if (scope.equals("pending")) g.filter("status", "PENDING");
+    else
+      g.filter("status", "DRAFT", "PENDING", "LIVE", "REJECTED", "RESERVED", "LENT", "SOLD",
+          "GIVEN", "REMOVED");
+    g.filter("type", MarketplaceService.LISTING_TYPES);
+    g.filter("category", MarketplaceService.CATEGORIES);
+    if (me.is("role", "ADMIN")) g.filter("seller", adminSellerChoices("full_name"));
     FlowPane actions =
         flow(
             button("View details", () -> detail(g.selected().number("id"), false)),
@@ -1492,21 +1544,24 @@ public final class MarketplaceApp extends Application {
           .add(
               flow(
                   button("Open details", () -> detail(l.number("id"), true)),
-                  button("Quick preview", () -> detail(l.number("id"), false))));
+                  button("Quick preview", () -> quickPreview(l.number("id")))));
     return card;
   }
 
   private void browseCards(String scope) {
     TextField search = field(""), min = field(""), max = field("");
-    search.setPromptText("Title or seller");
+    ComboBox<String> searchBy = combo(List.of("Title or seller", "Title", "Seller"), null);
+    searchBy.setAccessibleText("Listing search field");
+    search.promptTextProperty().bind(searchBy.valueProperty());
     min.setPromptText("Min HK$");
     max.setPromptText("Max HK$");
     min.setPrefWidth(100);
     max.setPrefWidth(100);
     List<String> cats = new ArrayList<>(List.of("All categories"));
     cats.addAll(MarketplaceService.CATEGORIES);
-    ComboBox<String> category = combo(cats, null),
-        type = combo(List.of("All types", "SELL", "LEND", "GIVEAWAY"), null);
+    List<String> types = new ArrayList<>(List.of("All types"));
+    types.addAll(MarketplaceService.LISTING_TYPES);
+    ComboBox<String> category = combo(cats, null), type = combo(types, null);
     List<String> conds = new ArrayList<>(List.of("All conditions"));
     conds.addAll(MarketplaceService.CONDITIONS);
     ComboBox<String> condition = combo(conds, null);
@@ -1516,35 +1571,34 @@ public final class MarketplaceApp extends Application {
     FlowPane cards = new FlowPane(18, 18);
     Runnable refresh =
         () -> {
+          MarketplaceService.ListingSearchField field =
+              switch (searchBy.getValue()) {
+                case "Title" -> MarketplaceService.ListingSearchField.TITLE;
+                case "Seller" -> MarketplaceService.ListingSearchField.SELLER;
+                default -> MarketplaceService.ListingSearchField.TITLE_OR_SELLER;
+              };
+          MarketplaceService.BrowseFilters filters =
+              new MarketplaceService.BrowseFilters(
+                  field,
+                  search.getText(),
+                  selectedFilter(category),
+                  selectedFilter(type),
+                  selectedFilter(condition),
+                  selectedFilter(location),
+                  min.getText().isBlank() ? null : cents(min.getText()),
+                  max.getText().isBlank() ? null : cents(max.getText()));
+          List<Row> matching = service.browseListings(session, scope, filters);
           cards.getChildren().clear();
-          long low = min.getText().isBlank() ? 0 : cents(min.getText()),
-              high = max.getText().isBlank() ? Long.MAX_VALUE : cents(max.getText());
-          if (low < 0 || high < low) throw new IllegalArgumentException("Invalid price range.");
-          String term = search.getText().toLowerCase(Locale.ROOT);
-          for (Row r : service.listings(session, scope)) {
-            if (!(r.text("title") + " " + r.text("seller") + " " + r.text("seller_username"))
-                .toLowerCase(Locale.ROOT)
-                .contains(term)) continue;
-            if (!category.getValue().equals("All categories")
-                && !r.is("category", category.getValue())
-                && !r.is("secondary_category", category.getValue())) continue;
-            if (!type.getValue().equals("All types") && !r.is("type", type.getValue())) continue;
-            if (!condition.getValue().equals("All conditions")
-                && !r.is("item_condition", condition.getValue())) continue;
-            if (!location.getValue().equals("All locations")
-                && !r.is("location", location.getValue())) continue;
-            if (r.number("price_cents") < low || r.number("price_cents") > high) continue;
-            cards.getChildren().add(listingCard(r, true));
-          }
-          if (cards.getChildren().isEmpty())
-            cards
-                .getChildren()
-                .add(label("No matching listings. Change filters or follow a seller."));
+          for (Row r : matching) cards.getChildren().add(listingCard(r, true));
+          if (matching.isEmpty())
+            cards.getChildren().add(label("No matching listings. Try changing the search or filters."));
         };
+    search.setOnAction(event -> run(refresh));
     content
         .getChildren()
         .addAll(
             flow(
+                searchBy,
                 search,
                 category,
                 type,
@@ -1553,8 +1607,13 @@ public final class MarketplaceApp extends Application {
                 min,
                 max,
                 button("Search / refresh", refresh)),
+            label("The price range applies to sale listings only."),
             cards);
     refresh.run();
+  }
+
+  private String selectedFilter(ComboBox<String> options) {
+    return options.getSelectionModel().getSelectedIndex() > 0 ? options.getValue() : null;
   }
 
   /**
@@ -1571,7 +1630,7 @@ public final class MarketplaceApp extends Application {
    */
   private void detail(long id, boolean opened) {
     Row l = service.detail(session, id, opened);
-    VBox view = buyerListingBody(l);
+    VBox view = buyerListingBody(l, true);
     if (!me.is("role", "BUYER")) {
       String moderation = l.text("reason");
       if (!moderation.isBlank()) view.getChildren().add(label("Moderation reason: " + moderation));
@@ -1636,7 +1695,23 @@ public final class MarketplaceApp extends Application {
                   follow,
                   report));
     }
-    popup(!me.is("role", "BUYER") || opened ? "Listing details" : "Quick preview", view);
+    popup("Listing details", view, true);
+  }
+
+  /**
+   * Show listing photos and public information from a browse card without opening full details.
+   *
+   * <pre>
+   * Args:
+   * - id: The listing selected from the browse grid.
+   *
+   * Returns:
+   * - No value; shows a read-only preview without recording a detail view.
+   * </pre>
+   */
+  private void quickPreview(long id) {
+    Row listing = service.detail(session, id, false);
+    popup("Quick preview", buyerListingBody(listing, false), true);
   }
 
   /**
@@ -1645,12 +1720,13 @@ public final class MarketplaceApp extends Application {
    * <pre>
    * Args:
    * - listing: Authorized stored details or the current unsaved editor projection.
+   * - showSellerReviews: Whether this view can open the seller reputation page.
    *
    * Returns:
-   * - A view containing all photos, full public details and the seller review link.
+   * - A view containing all photos, public details and the optional seller review link.
    * </pre>
    */
-  private VBox buyerListingBody(Row listing) {
+  private VBox buyerListingBody(Row listing, boolean showSellerReviews) {
     VBox view = box(listingCard(listing, false));
     if (!listing.text("description").isBlank())
       view.getChildren().add(label(listing.text("description")));
@@ -1660,7 +1736,7 @@ public final class MarketplaceApp extends Application {
     for (String photo : MarketplaceService.photos(listing).stream().skip(1).toList())
       photos.getChildren().add(image(photo, 330, 220));
     if (!photos.getChildren().isEmpty()) view.getChildren().add(photos);
-    if (listing.number("seller_id") > 0)
+    if (showSellerReviews && listing.number("seller_id") > 0)
       view.getChildren()
           .add(button("Seller reviews", () -> sellerReviewsPopup(listing.number("seller_id"))));
     return view;
@@ -1686,9 +1762,9 @@ public final class MarketplaceApp extends Application {
    * </pre>
    */
   private void showBuyerPreview(Row listing, String context) {
-    VBox view = buyerListingBody(buyerPreviewData(listing));
+    VBox view = buyerListingBody(buyerPreviewData(listing), true);
     view.getChildren().addFirst(label(context));
-    popup("Buyer preview", view);
+    popup("Buyer preview", view, true);
   }
 
   private Row buyerPreviewData(Row listing) {
@@ -2523,9 +2599,10 @@ public final class MarketplaceApp extends Application {
       Grid requests =
           new Grid(
               () -> service.requests(session), "created_at", requestColumns.toArray(String[]::new));
-      requests.filter("status");
-      requests.filter("category");
-      requests.filter("type");
+      requests.filter("status", "PENDING", "COUNTERED", "APPROVED", "ACCEPTED", "CANCELLED",
+          "WITHDRAWN", "DECLINED", "REJECTED");
+      requests.filter("category", MarketplaceService.CATEGORIES);
+      requests.filter("type", MarketplaceService.LISTING_TYPES);
       content
           .getChildren()
           .addAll(
@@ -2601,8 +2678,12 @@ public final class MarketplaceApp extends Application {
                     .toList(),
             history ? "completed_at" : "accepted_at",
             dealColumns.toArray(String[]::new));
-    for (String col : List.of("status", "category", "type", "overdue")) g.filter(col);
-    if (!me.is("role", "SELLER")) g.filter("seller");
+    g.filter("status", history ? List.of("COMPLETED", "RETURNED") : List.of("ACTIVE", "COMPLETED", "RETURNED"));
+    g.filter("category", MarketplaceService.CATEGORIES);
+    g.filter("type", "BOUGHT", "BORROWED", "RECEIVED");
+    if (!history) g.filter("overdue", "OVERDUE");
+    if (me.is("role", "ADMIN")) g.filter("seller", adminSellerChoices("username"));
+    else if (me.is("role", "BUYER")) g.filter("seller");
     content
         .getChildren()
         .addAll(heading(history ? "Completed / returned history" : "Accepted deals"), g.node);
@@ -2848,14 +2929,42 @@ public final class MarketplaceApp extends Application {
         new Grid(
             () -> service.notifications(session, archive.isSelected()),
             "created_at",
-            "category",
-            "urgent",
-            "is_read",
             "display_message",
-            "context",
-            "created_at");
-    g.filter("category");
-    g.filter("urgent");
+            "category",
+            "created_at",
+            "urgent",
+            "is_read");
+    List<String> categories =
+        switch (me.text("role")) {
+          case "BUYER" ->
+              List.of(
+                  "ACCOUNT_UPDATE",
+                  "BORROW_REMINDER",
+                  "BORROW_UPDATE",
+                  "DEAL_COMPLETED",
+                  "FOLLOWED_SELLER_LISTING",
+                  "LISTING_REMOVED",
+                  "NEW_MESSAGE",
+                  "OFFER_UPDATE",
+                  "REPORT_UPDATE",
+                  "REVIEW_REPLY");
+          case "SELLER" ->
+              List.of(
+                  "ACCOUNT_UPDATE",
+                  "BORROW_UPDATE",
+                  "DEAL_COMPLETED",
+                  "LISTING_APPROVED",
+                  "LISTING_REJECTED",
+                  "LISTING_REMOVED",
+                  "NEW_MESSAGE",
+                  "NEW_REQUEST",
+                  "OFFER_UPDATE",
+                  "RATING_RECEIVED",
+                  "REPORT_UPDATE");
+          default -> List.of("ACCOUNT_UPDATE", "LISTING_SUBMITTED", "REPORT_UPDATE");
+        };
+    g.filter("category", categories.stream().map(this::humanLabel).toList());
+    g.filter("urgent", "Yes", "No");
     archive.setOnAction(e -> run(g::reload));
     content
         .getChildren()
@@ -2905,10 +3014,11 @@ public final class MarketplaceApp extends Application {
   private void profile() {
     page("Manage profile");
     Row u = service.profile(session);
+    boolean buyer = u.is("role", "BUYER"), seller = u.is("role", "SELLER");
     TextField name = field(u.text("full_name")),
-        residence = field(u.text("residence")),
-        bio = field(u.text("bio")),
-        location = field(u.text("location"));
+        residence = buyer ? field(u.text("residence")) : null,
+        bio = seller ? field(u.text("bio")) : null,
+        location = seller ? field(u.text("location")) : null;
     PasswordField current = new PasswordField(),
         password = new PasswordField(),
         repeat = new PasswordField();
@@ -2920,8 +3030,10 @@ public final class MarketplaceApp extends Application {
           if (!avatar[0].isEmpty()) picture.getChildren().add(image(avatar[0], 140, 140));
         };
     showPicture.run();
-    content.getChildren().addAll(named("Full name", name), named("Residence / hall", residence));
-    if (me.is("role", "SELLER"))
+    content.getChildren().add(named("Full name", name));
+    if (buyer)
+      content.getChildren().add(named("Residence hall / off-campus (optional)", residence));
+    if (seller)
       content
           .getChildren()
           .addAll(named("Bio", bio), named("Preferred meet-up locations", location));
@@ -2969,9 +3081,9 @@ public final class MarketplaceApp extends Application {
                         session,
                         current.getText(),
                         name.getText(),
-                        residence.getText(),
-                        bio.getText(),
-                        location.getText(),
+                        buyer ? residence.getText() : "",
+                        seller ? bio.getText() : "",
+                        seller ? location.getText() : "",
                         avatar[0],
                         password.getText(),
                         repeat.getText());
@@ -3012,9 +3124,10 @@ public final class MarketplaceApp extends Application {
             () -> service.reviews(session, seller, helpful.isSelected()),
             "created_at",
             reviewColumns.toArray(String[]::new));
-    g.filter("score");
-    if (seller == 0 || me.is("role", "ADMIN")) g.filter("seller");
-    g.filter("sentiment");
+    g.filter("score", "1", "2", "3", "4", "5");
+    if (seller == 0 && me.is("role", "ADMIN")) g.filter("seller", adminSellerChoices("username"));
+    else if (seller == 0 || me.is("role", "ADMIN")) g.filter("seller");
+    g.filter("sentiment", "positive", "neutral", "negative", "Unavailable");
     helpful.setOnAction(e -> run(g::reload));
     content
         .getChildren()
@@ -3323,6 +3436,13 @@ public final class MarketplaceApp extends Application {
     refresh.run();
   }
 
+  private List<String> adminSellerChoices(String field) {
+    return service.users(session).stream()
+        .filter(account -> account.is("role", "SELLER"))
+        .map(account -> account.text(field))
+        .toList();
+  }
+
   private void users() {
     page("Manage accounts");
     Grid g =
@@ -3339,8 +3459,8 @@ public final class MarketplaceApp extends Application {
             "last_login",
             "listings",
             "deals");
-    g.filter("role");
-    g.filter("status");
+    g.filter("role", "BUYER", "SELLER", "ADMIN");
+    g.filter("status", "ACTIVE", "DEACTIVATED", "DELETED");
     content
         .getChildren()
         .addAll(
@@ -3505,7 +3625,7 @@ public final class MarketplaceApp extends Application {
             "resolution",
             "handler_id",
             "created_at");
-    g.filter("status");
+    g.filter("status", "PENDING", "REVIEWED", "DISMISSED");
     content
         .getChildren()
         .addAll(
@@ -3554,7 +3674,9 @@ public final class MarketplaceApp extends Application {
             "subject_id",
             "details",
             "created_at");
-    g.filter("action");
+    g.filter("action", "PROFILE_UPDATED", "APPROVE", "REJECT", "REMOVE_LISTING",
+        "BORROW_REQUEST_AUTO_REJECTED", "HIDE_REVIEW", "ADD_USER", "EDIT_USER",
+        "ACCOUNT_ACTIVE", "ACCOUNT_DEACTIVATED", "ACCOUNT_DELETED");
     content.getChildren().add(g.node);
   }
 }
