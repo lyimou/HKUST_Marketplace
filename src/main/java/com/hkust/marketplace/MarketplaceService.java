@@ -292,9 +292,9 @@ public final class MarketplaceService implements AutoCloseable {
    * @param password the password meeting the documented strength rules
    * @param confirm the matching password confirmation
    * @param role BUYER or SELLER; public administrator registration is forbidden
-   * @param residence the optional residence or hall
-   * @param bio the optional seller biography
-   * @param location the optional preferred meet-up locations
+   * @param residence the optional buyer residence or hall; ignored for sellers
+   * @param bio the optional seller biography; ignored for buyers
+   * @param location the optional seller preferred meet-up locations; ignored for buyers
    * @return the created account ID
    * @throws IllegalArgumentException if required data, uniqueness or credentials are invalid
    */
@@ -312,7 +312,16 @@ public final class MarketplaceService implements AutoCloseable {
         "Public administrator registration is not allowed.");
     require(Objects.equals(password, confirm), "Passwords do not match.");
     return db.transaction(
-        c -> addUser(c, username, name, password, role, residence, bio, location));
+        c ->
+            addUser(
+                c,
+                username,
+                name,
+                password,
+                role,
+                role.equals("BUYER") ? residence : "",
+                role.equals("SELLER") ? bio : "",
+                role.equals("SELLER") ? location : ""));
   }
 
   /**
@@ -577,6 +586,7 @@ public final class MarketplaceService implements AutoCloseable {
           "Maximum lending duration must be at least "
               + minimumLendingSeconds()
               + " seconds and at most 30 days.");
+    require(!i.photos().isEmpty(), "Add at least one JPG/PNG photo before submitting a listing.");
   }
 
   static ListingInput input(Row r) {
@@ -1995,6 +2005,39 @@ public final class MarketplaceService implements AutoCloseable {
   }
 
   /**
+   * Inspect an account's permitted profile and activity without exposing credentials.
+   *
+   * <pre>
+   * Args:
+   * - s: The active administrator session, rechecked inside the transaction.
+   * - id: The account to inspect, including deactivated or deleted accounts.
+   *
+   * Returns:
+   * - An explicit profile projection, activity counts and at most twenty recent audit entries.
+   *   Password hashes and session tokens are never selected.
+   * </pre>
+   */
+  public Row userDetail(Session s, long id) {
+    return db.transaction(
+        c -> {
+          user(c, s, "ADMIN");
+          Row detail =
+              one(
+                  c,
+                  "SELECT u.id,u.username,u.full_name,u.role,u.admin_level,u.status,u.avatar,u.created_at,u.last_login,u.deleted_at,CASE WHEN u.role='BUYER' THEN u.residence ELSE '' END residence,CASE WHEN u.role='SELLER' THEN u.bio ELSE '' END bio,CASE WHEN u.role='SELLER' THEN u.location ELSE '' END location,CASE WHEN u.role='SELLER' THEN u.verified ELSE 0 END verified,(SELECT count(*) FROM listings WHERE seller_id=u.id) listings,(SELECT count(*) FROM deals WHERE buyer_id=u.id OR seller_id=u.id) deals FROM users u WHERE u.id=?",
+                  id);
+          detail.put(
+              "recent_activity",
+              query(
+                  c,
+                  "SELECT action,details,created_at FROM audit WHERE actor_id=? OR (subject_id=? AND action IN ('ADD_USER','EDIT_USER','ACCOUNT_ACTIVE','ACCOUNT_DEACTIVATED','ACCOUNT_DELETED')) ORDER BY created_at DESC,id DESC LIMIT 20",
+                  id,
+                  id));
+          return detail;
+        });
+  }
+
+  /**
    * Create a buyer/seller account, or an ordinary administrator under super-admin authority.
    *
    * <pre>
@@ -2053,21 +2096,111 @@ public final class MarketplaceService implements AutoCloseable {
     return target;
   }
 
+  /**
+   * Update an account name and seller identity badge while retaining existing optional fields.
+   *
+   * <pre>
+   * Args:
+   * - s: The active administrator session.
+   * - id: The manageable account identity.
+   * - name: The nonblank updated full name.
+   * - verified: Whether an administrator has verified a seller's identity.
+   *
+   * Returns:
+   * - No value; the compatible operation preserves profile fields not supplied by older callers.
+   * </pre>
+   */
   public void editAccount(Session s, long id, String name, boolean verified) {
     db.transaction(
         c -> {
           Row u = user(c, s, "ADMIN"), target = managedAccount(c, u, id);
-          require(!target.is("status", "DELETED"), "Deleted account cannot be edited.");
-          execute(
+          saveAccountProfile(
               c,
-              "UPDATE users SET full_name=?,verified=? WHERE id=?",
-              text(name, 120, "Full name"),
-              target.is("role", "SELLER") && verified ? 1 : 0,
-              id);
-          audit(c, u.number("id"), "EDIT_USER", id, name);
-          admins(c, "ACCOUNT_UPDATE", "Account updated: " + target.text("username"), id, false);
+              u,
+              target,
+              name,
+              target.text("residence"),
+              target.text("bio"),
+              target.text("location"),
+              verified);
           return null;
         });
+  }
+
+  /**
+   * Atomically edit the role-specific profile fields available to account management.
+   *
+   * <pre>
+   * Args:
+   * - s: The active administrator session.
+   * - id: A buyer/seller account, or an ordinary admin managed by a super administrator.
+   * - name: The nonblank full name, up to 120 characters.
+   * - residence: The optional buyer residence, up to 200 characters; ignored for other roles.
+   * - bio: The optional seller biography, up to 2000 characters; ignored for other roles.
+   * - location: The optional seller meet-up locations, up to 500 characters; ignored for other roles.
+   * - verified: The administrator-verified identity badge, applicable only to sellers.
+   *
+   * Returns:
+   * - No value; permitted changes, audit and account-update notifications commit together.
+   * </pre>
+   */
+  public void editAccount(
+      Session s,
+      long id,
+      String name,
+      String residence,
+      String bio,
+      String location,
+      boolean verified) {
+    db.transaction(
+        c -> {
+          Row actor = user(c, s, "ADMIN"), target = managedAccount(c, actor, id);
+          saveAccountProfile(c, actor, target, name, residence, bio, location, verified);
+          return null;
+        });
+  }
+
+  private void saveAccountProfile(
+      Connection c,
+      Row actor,
+      Row target,
+      String name,
+      String residence,
+      String bio,
+      String location,
+      boolean verified)
+      throws Exception {
+    require(!target.is("status", "DELETED"), "Deleted account cannot be edited.");
+    String savedName = text(name, 120, "Full name");
+    String savedResidence =
+        target.is("role", "BUYER")
+            ? optionalAccountText(residence, 200, "Residence hall / off-campus")
+            : target.text("residence");
+    String savedBio =
+        target.is("role", "SELLER")
+            ? optionalAccountText(bio, 2000, "Seller bio")
+            : target.text("bio");
+    String savedLocation =
+        target.is("role", "SELLER")
+            ? optionalAccountText(location, 500, "Preferred meet-up locations")
+            : target.text("location");
+    long id = target.number("id");
+    execute(
+        c,
+        "UPDATE users SET full_name=?,residence=?,bio=?,location=?,verified=? WHERE id=?",
+        savedName,
+        savedResidence,
+        savedBio,
+        savedLocation,
+        target.is("role", "SELLER") && verified ? 1 : 0,
+        id);
+    audit(c, actor.number("id"), "EDIT_USER", id, savedName);
+    admins(c, "ACCOUNT_UPDATE", "Account updated: " + target.text("username"), id, false);
+  }
+
+  private String optionalAccountText(String value, int max, String name) {
+    require(value != null && value.length() <= max, name + " must be at most " + max + " characters.");
+    return value.strip();
   }
 
   /**

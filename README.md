@@ -51,7 +51,9 @@ The main class is `com.hkust.marketplace.MarketplaceApp`. Start it through Maven
 | TA clarification: seconds-based minimum and expired-borrow auto rejection | [Borrowing clarification](docs/ta-borrow-clarifications.md) |
 | Buyer/seller information and historical message cleanup | [Presentation cleanup](docs/presentation-cleanup.md) |
 | Administrator review context and AI word budgets | [Review context and AI lengths](docs/admin-review-and-ai-lengths.md) |
+| User details, role-specific editing, photos and usability revisions (Chinese) | [Nine-item review and operation guide](docs/user-and-listing-usability-revisions-zh.md) |
+| Readable versions, stored details, buyer previews and numeric sorting (Chinese) | [History, preview and sorting guide](docs/history-preview-and-sorting-zh.md) |
 | Declared task allocation | [Team contribution map](docs/team-contribution.md) |
 | Existing execution screenshots | [Buyer](docs/screenshots/buyer-marketplace.png), [Admin](docs/screenshots/admin-users.png), [Seller editor](docs/screenshots/seller-editor.png) |
 
-The current fixes pass **259/259 tests** with **77.56% overall branch coverage**. AI regression tests use only a localhost provider and dummy credentials. Sentiment classification accepts only a complete canonical label after limited formatting normalization; explanations are rejected. Keep real credentials in the ignored `config.properties`; the example file contains no key. AI text remains editable and must be fact-checked before applying.
+The current fixes pass **318/318 tests** with **79.90% overall branch coverage**. Public registration shows buyer residence or seller bio/meet-up locations according to the selected role and saves only the applicable fields. AI regression tests use only a localhost provider and dummy credentials. Sentiment classification accepts only a complete canonical label after limited formatting normalization; explanations are rejected. Keep real credentials in the ignored `config.properties`; the example file contains no key. AI text remains editable and must be fact-checked before applying.

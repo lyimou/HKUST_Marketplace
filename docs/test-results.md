@@ -1,6 +1,6 @@
 # Test Results
 
-Validation date: **2026-11-15** (Hong Kong).
+Validation date: **2026-11-17** (Hong Kong).
 Environment: **JDK 21.0.12, Maven Wrapper 3.9.6**.
 
 ## Reproduce
@@ -14,11 +14,14 @@ The corrected project completed a clean verification with **BUILD SUCCESS / exit
 
 The successful run used process-local `JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -Xms16m -Xmx256m` after an earlier JVM startup failed because Windows had insufficient paging-file capacity. Maven 3.9.6 was invoked directly from the Wrapper-downloaded cache to avoid an additional PowerShell startup. These resource settings do not change the application start scripts or system configuration.
 
+The first attempt on 2026-11-17 could not open localhost sockets inside the execution sandbox, preventing the AI mock server from starting. The final clean run used an environment permitting loopback connections and passed all cases. The tests still used dummy credentials and made no real-provider requests.
+
 ## Unit and integration tests
 
 | Test class | Tests | Failures | Errors | Skipped |
 |---|---:|---:|---:|---:|
 | AdminReviewDetailTest | 6 | 0 | 0 | 0 |
+| AdminUserManagementTest | 11 | 0 | 0 | 0 |
 | AiClientTest | 105 | 0 | 0 | 0 |
 | BorrowRequestExpiryTest | 22 | 0 | 0 | 0 |
 | BorrowReturnRegressionTest | 7 | 0 | 0 | 0 |
@@ -26,16 +29,24 @@ The successful run used process-local `JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -Xms16
 | DisplayAndExportTest | 4 | 0 | 0 | 0 |
 | ExportsAndPhotosTest | 4 | 0 | 0 | 0 |
 | ExportsRegressionTest | 5 | 0 | 0 | 0 |
+| GridSortPresentationTest | 8 | 0 | 0 | 0 |
+| ListingDetailPresentationTest | 6 | 0 | 0 | 0 |
+| ListingPhotoRequirementTest | 17 | 0 | 0 | 0 |
+| ListingPreviewPresentationTest | 5 | 0 | 0 | 0 |
 | MarketplaceAppRegressionTest | 21 | 0 | 0 | 0 |
 | MarketplaceCoverageTest | 10 | 0 | 0 | 0 |
 | MarketplacePolicyRegressionTest | 20 | 0 | 0 | 0 |
-| MarketplaceServiceTest | 28 | 0 | 0 | 0 |
+| MarketplaceServiceTest | 29 | 0 | 0 | 0 |
 | MessagePresentationTest | 16 | 0 | 0 | 0 |
 | NotificationContextTest | 7 | 0 | 0 | 0 |
+| PasswordRulesTest | 2 | 0 | 0 | 0 |
 | UiSmokeTest | 1 | 0 | 0 | 0 |
-| **Total** | **259** | **0** | **0** | **0** |
+| VersionHistoryPresentationTest | 9 | 0 | 0 | 0 |
+| **Total** | **318** | **0** | **0** | **0** |
 
-All 259 executed cases passed. This is the suite pass rate, not a claim that every input, UI interaction or real AI response is correct. The final clean verification completed at 2026-11-15T17:20:05+08:00 using JDK 21.0.12; earlier measurements describe earlier code or runs.
+All 318 executed cases passed. This is the suite pass rate, not a claim that every input, UI interaction or real AI response is correct. The final clean verification completed at 2026-11-17T23:51:34+08:00 using JDK 21.0.12; earlier measurements describe earlier code or runs.
+
+The JavaFX test waits for the native Windows resize event and asserts the actual scene width before testing the horizontal scrollbar. It also verifies ascending and descending ID sorting after Refresh, search and clearing search; the implementation explicitly restores JavaFX's sort order when replacing the displayed items.
 
 ## Overall JaCoCo coverage
 
@@ -43,21 +54,29 @@ The following counters are taken directly from the top-level `target/site/jacoco
 
 | Scope | Line coverage | Branch coverage |
 |---|---:|---:|
-| **Overall** | **80.71%** (2907/3602) | **77.56%** (1265/1631) |
-| `MarketplaceService` | **99.80%** (1021/1023) | **91.81%** (538/586) |
+| **Overall** | **84.67%** (3335/3939) | **79.90%** (1479/1851) |
+| `MarketplaceService` | **99.81%** (1057/1059) | **92.22%** (557/604) |
 | `Database` | **89.86%** (62/69) | **100.00%** (16/16) |
 | `Exports` | **98.39%** (122/124) | **96.88%** (62/64) |
 | `Passwords` | **82.14%** (23/28) | **95.00%** (19/20) |
 | `Photos` | **87.50%** (28/32) | **83.33%** (30/36) |
-| `MarketplaceApp` | **66.03%** (1242/1881) | **60.56%** (430/710) |
+| `MarketplaceApp` | **74.71%** (1619/2167) | **68.50%** (622/908) |
 | `AiClient` | **95.49%** (127/133) | **96.15%** (75/78) |
 | `ConversationPane` | **92.31%** (108/117) | **72.22%** (13/18) |
 | `MessagePresentation` | **100.00%** (39/39) | **100.00%** (23/23) |
 
-**Overall branch coverage is 77.56%, above the 65% requirement.**
+**Overall branch coverage is 79.90%, above the 65% requirement.**
 
 ## What changed
 
+- `GridSortPresentationTest` adds eight cases for numeric IDs, precise large numbers, prices, ratings, quantities, durations, timestamps, boolean values and missing/inapplicable data. Titles and usernames retain textual sorting. The real UI tests sort IDs beyond 9 and retain the header selection and direction through Refresh and search changes.
+- `ListingDetailPresentationTest` adds six cases for shared saved/unsaved buyer previews, unpublished date placeholders, actual publication dates, public versus moderation details and role-specific metadata. The JavaFX test opens administrator details and unsaved buyer previews through the actual buttons.
+- `VersionHistoryPresentationTest` adds nine cases for readable creation/edit comparisons, currency, duration, timestamps, photo counts, metadata-only versions, malformed legacy data and sensitive-field omission. The real history and before/after windows are opened and captured by `UiSmokeTest`.
+- `AdminUserManagementTest` adds 11 cases covering credential-free account details, per-role profile editing, legacy-call compatibility, admin hierarchy, atomic validation, deleted-account inspection, activity history and listing/deal counts.
+- `ListingPhotoRequirementTest` adds 17 cases for empty drafts, required submission photos for all listing types, 1–6 valid photos, invalid/oversized sets, atomic edits, administrator approval and retained zero-price sale/offer semantics. Successful fixtures now contain a real valid PNG.
+- `ListingPreviewPresentationTest` adds five cases for anonymous public review text, complete review/reply content, original base filenames, atomic photo uploads and the six-photo limit. `PasswordRulesTest` adds two cases for every advertised ASCII symbol, accepted Unicode symbols and consistent error/hint rules.
+- The real JavaFX run also verifies horizontal scrolling at minimum window size, administrator detail/edit controls and persistence, seller-only verification, and opening seller reviews without changing the main workspace. These checks use the existing isolated accounts rather than a real user database.
+- Registration regression coverage checks buyer-only residence and seller-only bio/meet-up locations. The real JavaFX form is used to register both roles with populated and blank optionals, switch roles repeatedly, verify hidden fields do not occupy layout space, and confirm that only applicable values are saved. Screenshots are generated at `target/ui-smoke/registration-buyer.png` and `target/ui-smoke/registration-seller.png`. The service-level test also supplies all optional arguments directly to check role-specific persistence independently of the UI.
 - `AdminReviewDetailTest` checks all three transaction types, agreed prices after listing edits, hidden/deleted history, unchanged public anonymity and administrator-only access. The real JavaFX `Read full review` and report `Inspect target` buttons are exercised against the full shared context.
 - `AiClientTest` now has 105 local/mock cases, including explicit 10/30/60-word prompt targets, 12/35/70-word ceilings, invalid styles, Unicode whitespace counting and rejection of overlong replies without extra requests. No real-provider quota was used for this revision.
 - `BorrowRequestExpiryTest` adds 22 executed boundary, ownership, committed-refusal, history, latest-counter, restart, scheduled-worker and cross-service concurrency cases for automatic rejection of expired unaccepted borrowing requests. Accepted loans retain their existing return flow.

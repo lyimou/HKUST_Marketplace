@@ -77,7 +77,7 @@ class BorrowReturnRegressionTest {
             0,
             2592000,
             "Library",
-            List.of());
+            ListingPhotoFixtures.one());
     long listing = service.saveListing(seller, 0, sellerId, input, true, 0);
     service.moderate(
         admin, listing, true, "", service.detail(admin, listing, false).number("revision"));

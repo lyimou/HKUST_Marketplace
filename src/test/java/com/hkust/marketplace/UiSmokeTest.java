@@ -62,6 +62,7 @@ class UiSmokeTest {
                                           || label.getText().contains("Borrow mode:"))));
                   capture(stage.getScene(), dir.resolve("01-login.png"));
                   MarketplaceService service = (MarketplaceService) get(app, "service");
+                  verifyRegistrationOptions(service, stage, dir);
                   var admin = service.login("admin@ust.hk", "AdminDemo!2026", "ADMIN");
                   service.seedDemo(admin);
                   long sellerId =
@@ -321,6 +322,7 @@ class UiSmokeTest {
                     capture(stage.getScene(), dir.resolve(role + "-profile.png"));
                     if (role.equals("SELLER")) {
                       call(app, "browse", "mine");
+                      verifyPreviewReviewsStayInPopup(app, stage, listingId, dir);
                       assertNoTechnicalIds(stage.getScene().getRoot());
                       for (Node node : nodes(stage.getScene().getRoot()))
                         if (node instanceof TableView<?> table)
@@ -393,6 +395,18 @@ class UiSmokeTest {
                                                 .equals(AiClient.descriptionLengthHint(style))));
                       }
                       styles.setValue("short");
+                      findButton(popup.getScene().getRoot(), "Preview as buyer").fire();
+                      Stage unsavedPreview = popupStage("Buyer preview");
+                      assertTrue(nodes(unsavedPreview.getScene().getRoot()).stream()
+                          .anyMatch(node -> node instanceof Label label
+                              && label.getText().contains("YYYY-MM-DD HH:mm:ss (after approval)")));
+                      assertTrue(nodes(unsavedPreview.getScene().getRoot()).stream()
+                          .anyMatch(node -> node instanceof Label label
+                              && label.getText().contains("Unsaved editor preview")));
+                      assertTrue(popup.isShowing());
+                      assertNavigation(stage.getScene().getRoot(), "Statistics");
+                      capture(unsavedPreview.getScene(), dir.resolve("SELLER-unsaved-preview.png"));
+                      unsavedPreview.close();
                       capture(popup.getScene(), dir.resolve("SELLER-editor.png"));
                       Object originalClients = get(app, "aiClients");
                       AtomicInteger attemptedRequests = new AtomicInteger();
@@ -482,8 +496,12 @@ class UiSmokeTest {
                   verifyBorrowAndRemovedReport(app, service, admin, seller, buyer, sellerId, dir);
                   verifyExpiredBorrowRequest(app, service, seller, buyer, dir);
                   verifyAdminReviewContext(app, service, admin, seller, buyer, listingId, dir);
-                  service.addAccount(
-                      admin, "uiordinaryadmin", "Ordinary UI Admin", "AdminDemo!2026", "ADMIN");
+                  long ordinaryAdminId =
+                      service.addAccount(
+                          admin, "uiordinaryadmin", "Ordinary UI Admin", "AdminDemo!2026", "ADMIN");
+                  verifyManagedUserForms(
+                      app, service, admin, stage, sellerId, buyerId, ordinaryAdminId, dir);
+                  verifyAdminListingDetailsAndVersions(app, service, admin, stage, listingId, dir);
                   var ordinaryAdmin = service.login("uiordinaryadmin", "AdminDemo!2026", "ADMIN");
                   set(app, "session", ordinaryAdmin);
                   set(app, "me", service.profile(ordinaryAdmin));
@@ -513,6 +531,343 @@ class UiSmokeTest {
     Field f = target.getClass().getDeclaredField(field);
     f.setAccessible(true);
     return f.get(target);
+  }
+
+  /**
+   * Verify role-specific optional inputs through the public registration form.
+   *
+   * <pre>
+   * Args:
+   * - service: The isolated service used to inspect newly registered account profiles.
+   * - main: The login window containing the public registration button.
+   * - dir: The destination for buyer and seller registration screenshots.
+   *
+   * Returns:
+   * - No value; assertions verify visibility, input retention and stored optional fields.
+   * </pre>
+   */
+  private static void verifyRegistrationOptions(
+      MarketplaceService service, Stage main, Path dir) throws Exception {
+    String password = "Registration!2026";
+    for (boolean blank : List.of(false, true)) {
+      for (String role : List.of("BUYER", "SELLER")) {
+        findButton(main.getScene().getRoot(), "Create buyer / seller account").fire();
+        Stage dialog = popupStage("Create account");
+        Node root = dialog.getScene().getRoot();
+        ComboBox<String> roles = accountRoles(dialog);
+        assertFalse(roles.getItems().contains("ADMIN"));
+        assertEquals("BUYER", roles.getValue());
+        assertTrue(
+            nodes(root).stream()
+                .anyMatch(node -> node instanceof Label label && label.getText().equals(Passwords.RULES)));
+        assertRegistrationOptions(root, true, false);
+        TextInputControl residence =
+            namedInput(root, "Residence hall / off-campus (optional, used for meet-up suggestions)");
+        TextInputControl bio = namedInput(root, "Seller bio (optional)");
+        TextInputControl location = namedInput(root, "Preferred meet-up locations (optional)");
+        if (!blank) residence.setText("Hall II");
+        roles.setValue("SELLER");
+        assertRegistrationOptions(root, false, true);
+        if (!blank) {
+          bio.setText("Student selling used textbooks.");
+          location.setText("Library; Academic Concourse");
+        }
+        roles.setValue("BUYER");
+        assertRegistrationOptions(root, true, false);
+        assertEquals(blank ? "" : "Hall II", residence.getText());
+        roles.setValue("SELLER");
+        assertRegistrationOptions(root, false, true);
+        assertEquals(blank ? "" : "Student selling used textbooks.", bio.getText());
+        assertEquals(blank ? "" : "Library; Academic Concourse", location.getText());
+        roles.setValue(role);
+        assertRegistrationOptions(root, role.equals("BUYER"), role.equals("SELLER"));
+        String username = "ui-register-" + role.toLowerCase(Locale.ROOT) + (blank ? "-blank" : "");
+        namedInput(root, "Username").setText(username);
+        namedInput(root, "Full name").setText("Registration " + role);
+        namedInput(root, "Password").setText(password);
+        namedInput(root, "Confirm password").setText(password);
+        if (!blank)
+          capture(
+              dialog.getScene(),
+              dir.resolve("registration-" + role.toLowerCase(Locale.ROOT) + ".png"));
+        Timeline closer = dismissDialogs();
+        try {
+          findButton(root, "Create account").fire();
+        } finally {
+          closer.stop();
+        }
+        assertFalse(dialog.isShowing(), "Successful registration must close the form.");
+        var registered = service.login(username, password, role);
+        Row profile = service.profile(registered);
+        assertEquals(role, profile.text("role"));
+        assertEquals(!blank && role.equals("BUYER") ? "Hall II" : "", profile.text("residence"));
+        assertEquals(
+            !blank && role.equals("SELLER") ? "Student selling used textbooks." : "",
+            profile.text("bio"));
+        assertEquals(
+            !blank && role.equals("SELLER") ? "Library; Academic Concourse" : "",
+            profile.text("location"));
+        service.logout(registered);
+      }
+    }
+  }
+
+  private static void assertRegistrationOptions(Node root, boolean buyer, boolean seller) {
+    Node residence =
+        namedInput(root, "Residence hall / off-campus (optional, used for meet-up suggestions)")
+            .getParent();
+    assertEquals(buyer, residence.isVisible());
+    assertEquals(buyer, residence.isManaged());
+    for (String title :
+        List.of("Seller bio (optional)", "Preferred meet-up locations (optional)")) {
+      Node field = namedInput(root, title).getParent();
+      assertEquals(seller, field.isVisible());
+      assertEquals(seller, field.isManaged());
+    }
+  }
+
+  /**
+   * Verify access to every account column and the role-specific administrator forms.
+   *
+   * <pre>
+   * Args:
+   * - app, service, admin: The application and its isolated administrator session.
+   * - main: The main application window, resized to its supported minimum.
+   * - seller, buyer, ordinaryAdmin: The existing test accounts reused by these checks.
+   * - dir: The output directory for execution screenshots.
+   *
+   * Returns:
+   * - No value; assertions verify scrolling, public account data and saved seller fields.
+   * </pre>
+   */
+  private static void verifyManagedUserForms(
+      MarketplaceApp app,
+      MarketplaceService service,
+      MarketplaceService.Session admin,
+      Stage main,
+      long seller,
+      long buyer,
+      long ordinaryAdmin,
+      Path dir)
+      throws Exception {
+    set(app, "session", admin);
+    set(app, "me", service.profile(admin));
+    service.addAccount(admin, "ui-sort-buyer-one", "Sort Buyer One", "SortBuyer!2026", "BUYER");
+    service.addAccount(admin, "ui-sort-buyer-two", "Sort Buyer Two", "SortBuyer!2026", "BUYER");
+    call(app, "users");
+    verifyGridSortAndSelectionHelp(main, dir);
+    double width = main.getWidth(), height = main.getHeight();
+    try {
+      main.setWidth(main.getMinWidth());
+      main.setHeight(main.getMinHeight());
+      settleWindowResize();
+      assertTrue(main.getScene().getWidth() <= main.getMinWidth());
+      assertTrue(main.getScene().getWidth() < width - 50);
+      main.getScene().getRoot().applyCss();
+      main.getScene().getRoot().layout();
+      TableView<?> table =
+          nodes(main.getScene().getRoot()).stream()
+              .filter(node -> node instanceof TableView<?>)
+              .map(node -> (TableView<?>) node)
+              .findFirst()
+              .orElseThrow();
+      assertEquals(TableView.UNCONSTRAINED_RESIZE_POLICY, table.getColumnResizePolicy());
+      ScrollBar horizontal =
+          table.lookupAll(".scroll-bar").stream()
+              .filter(node -> node instanceof ScrollBar bar
+                  && bar.getOrientation() == javafx.geometry.Orientation.HORIZONTAL)
+              .map(node -> (ScrollBar) node)
+              .findFirst()
+              .orElseThrow();
+      assertTrue(horizontal.isVisible(), "Wide account tables need a horizontal scrollbar.");
+      assertTrue(horizontal.getMax() > horizontal.getMin());
+      horizontal.setValue(horizontal.getMax());
+      table.layout();
+      assertEquals(horizontal.getMax(), horizontal.getValue());
+      capture(main.getScene(), dir.resolve("ADMIN-minimum-window.png"));
+    } finally {
+      main.setWidth(width);
+      main.setHeight(height);
+      settleWindowResize();
+    }
+
+    for (long id : new long[] {seller, buyer, ordinaryAdmin}) {
+      selectRowById(main.getScene().getRoot(), id);
+      findButton(main.getScene().getRoot(), "Edit selected user").fire();
+      Stage editor = popupStage("Edit account");
+      Node root = editor.getScene().getRoot();
+      boolean isSeller = id == seller;
+      assertEquals(
+          isSeller,
+          nodes(root).stream().anyMatch(node -> node instanceof CheckBox checkbox
+              && checkbox.getText().contains("Verified seller")));
+      if (isSeller) {
+        namedInput(root, "Seller bio (optional)").setText("Admin-reviewed seller profile.");
+        namedInput(root, "Preferred meet-up locations (optional)").setText("Library");
+        Timeline accept = dismissDialogs(true);
+        try {
+          findButton(root, "Save").fire();
+        } finally {
+          accept.stop();
+        }
+        assertFalse(editor.isShowing());
+        assertEquals("Admin-reviewed seller profile.", service.userDetail(admin, seller).text("bio"));
+      } else {
+        if (id == buyer) namedInput(root, "Residence hall / off-campus (optional)");
+        editor.close();
+      }
+    }
+    selectRowById(main.getScene().getRoot(), seller);
+    findButton(main.getScene().getRoot(), "View selected user").fire();
+    Stage detail = popupStage("Account details");
+    TextArea information =
+        nodes(detail.getScene().getRoot()).stream()
+            .filter(node -> node instanceof TextArea)
+            .map(node -> (TextArea) node)
+            .findFirst().orElseThrow();
+    assertFalse(information.isEditable());
+    assertTrue(information.getText().contains("Admin-reviewed seller profile."), information.getText());
+    assertTrue(information.getText().contains("Preferred meet-up locations: Library"));
+    assertFalse(information.getText().contains("pbkdf2$"));
+    assertFalse(information.getText().contains("password_hash"));
+    capture(detail.getScene(), dir.resolve("ADMIN-account-details.png"));
+    detail.close();
+  }
+
+  private static void verifyPreviewReviewsStayInPopup(
+      MarketplaceApp app, Stage main, long listing, Path dir) throws Exception {
+    Parent workspace = main.getScene().getRoot();
+    selectRowById(main.getScene().getRoot(), listing);
+    findButton(main.getScene().getRoot(), "View as buyer").fire();
+    Stage preview = popupStage("Buyer preview");
+    findButton(preview.getScene().getRoot(), "Seller reviews").fire();
+    Stage reviews = popupStage("Seller reviews");
+    assertSame(workspace, main.getScene().getRoot());
+    assertNavigation(main.getScene().getRoot(), "My listings");
+    assertTrue(preview.isShowing());
+    capture(reviews.getScene(), dir.resolve("SELLER-preview-reviews.png"));
+    reviews.close();
+    preview.close();
+  }
+
+  @SuppressWarnings("unchecked")
+  private static void verifyGridSortAndSelectionHelp(Stage main, Path dir) throws Exception {
+    Node root = main.getScene().getRoot();
+    assertTrue(nodes(root).stream().anyMatch(node -> node instanceof Label label
+        && label.getText().contains("Ctrl") && label.getText().contains("Shift")));
+    TableView<Row> table = (TableView<Row>) nodes(root).stream()
+        .filter(node -> node instanceof TableView<?>).findFirst().orElseThrow();
+    TableColumn<Row, ?> id = table.getColumns().stream()
+        .filter(column -> "id".equals(column.getUserData())).findFirst().orElseThrow();
+    assertTrue(table.getItems().stream().anyMatch(row -> row.number("id") >= 10));
+    id.setSortType(TableColumn.SortType.ASCENDING);
+    table.getSortOrder().setAll(id);
+    table.sort();
+    assertIdOrder(table, false);
+    capture(main.getScene(), dir.resolve("ADMIN-numeric-sort.png"));
+    findButton(root, "Refresh").fire();
+    assertEquals(List.of(id), new ArrayList<>(table.getSortOrder()));
+    assertIdOrder(table, false);
+    TextField search = (TextField) nodes(root).stream()
+        .filter(node -> node instanceof TextField field
+            && "Search all displayed fields".equals(field.getPromptText()))
+        .findFirst().orElseThrow();
+    search.setText("ui");
+    assertEquals(List.of(id), new ArrayList<>(table.getSortOrder()));
+    assertTrue(table.getItems().size() > 1);
+    assertIdOrder(table, false);
+    id.setSortType(TableColumn.SortType.DESCENDING);
+    table.sort();
+    assertIdOrder(table, true);
+    findButton(root, "Refresh").fire();
+    assertIdOrder(table, true);
+    assertEquals(TableColumn.SortType.DESCENDING, id.getSortType());
+    search.clear();
+    assertIdOrder(table, true);
+    table.getSortOrder().clear();
+    findButton(root, "Refresh").fire();
+  }
+
+  private static void assertIdOrder(TableView<Row> table, boolean descending) {
+    List<Long> actual = table.getItems().stream().map(row -> row.number("id")).toList();
+    List<Long> expected = actual.stream()
+        .sorted(descending ? Comparator.reverseOrder() : Comparator.naturalOrder()).toList();
+    assertEquals(expected, actual);
+  }
+
+  private static void settleWindowResize() {
+    Object loop = new Object();
+    javafx.animation.PauseTransition pulse =
+        new javafx.animation.PauseTransition(Duration.millis(150));
+    pulse.setOnFinished(event -> Platform.exitNestedEventLoop(loop, null));
+    pulse.play();
+    Platform.enterNestedEventLoop(loop);
+  }
+
+  /**
+   * Exercise administrator detail and version-history controls with an isolated listing edit.
+   *
+   * <pre>
+   * Args:
+   * - app, service, admin: The application and its isolated administrator session.
+   * - main: The main window containing the listing management table.
+   * - listing: The existing listing whose prior transaction tests have completed.
+   * - dir: The destination for detail and readable change-history screenshots.
+   *
+   * Returns:
+   * - No value; assertions verify read-only details and complete human-readable changes.
+   * </pre>
+   */
+  private static void verifyAdminListingDetailsAndVersions(
+      MarketplaceApp app, MarketplaceService service, MarketplaceService.Session admin,
+      Stage main, long listing, Path dir) throws Exception {
+    Row stored = service.detail(admin, listing, false);
+    MarketplaceService.ListingInput input = MarketplaceService.input(stored);
+    service.saveListing(admin, listing, stored.number("seller_id"),
+        new MarketplaceService.ListingInput(input.title(), input.category(), input.secondary(),
+            input.type(), input.condition(), input.description() + "\nReadable version history check.",
+            input.price(), input.duration(), input.location(), input.photos()),
+        false, stored.number("revision"));
+    call(app, "browse", "all");
+    assertNull(findButton(main.getScene().getRoot(), "View as buyer / details"));
+    assertNull(findButton(main.getScene().getRoot(), "View as buyer"));
+    selectRowById(main.getScene().getRoot(), listing);
+    findButton(main.getScene().getRoot(), "View details").fire();
+    Stage details = popupStage("Listing details");
+    String displayed = nodes(details.getScene().getRoot()).stream()
+        .filter(node -> node instanceof Label).map(node -> ((Label) node).getText())
+        .reduce("", (all, text) -> all + "\n" + text);
+    assertTrue(displayed.contains("Listing reference: #" + listing));
+    assertTrue(displayed.contains("Readable version history check."));
+    assertTrue(displayed.contains("Created:"));
+    assertTrue(displayed.contains("Submitted:"));
+    assertTrue(displayed.contains("Published:"));
+    assertNull(findButton(details.getScene().getRoot(), "Make offer"));
+    capture(details.getScene(), dir.resolve("ADMIN-listing-details.png"));
+    details.close();
+    findButton(main.getScene().getRoot(), "Version history").fire();
+    Stage history = popupStage("Listing versions");
+    TableView<?> table = (TableView<?>) nodes(history.getScene().getRoot()).stream()
+        .filter(node -> node instanceof TableView<?>).findFirst().orElseThrow();
+    assertEquals(List.of("created_at", "changed_by", "changes"), table.getColumns().stream()
+        .map(TableColumn::getUserData).toList());
+    assertFalse(table.getItems().isEmpty());
+    table.getSelectionModel().clearAndSelect(0);
+    capture(history.getScene(), dir.resolve("ADMIN-version-history.png"));
+    findButton(history.getScene().getRoot(), "View selected changes").fire();
+    Stage changes = popupStage("Version changes");
+    TextArea text = (TextArea) nodes(changes.getScene().getRoot()).stream()
+        .filter(node -> node instanceof TextArea).findFirst().orElseThrow();
+    assertFalse(text.isEditable());
+    assertTrue(text.getText().contains("Before:"));
+    assertTrue(text.getText().contains("After:"));
+    assertTrue(text.getText().contains("Readable version history check."));
+    assertTrue(text.getText().contains("admin@ust.hk"));
+    assertFalse(text.getText().contains("before_json"));
+    assertFalse(text.getText().contains("price_cents"));
+    capture(changes.getScene(), dir.resolve("ADMIN-version-changes.png"));
+    changes.close();
+    history.close();
   }
 
   private static void verifyAdminReviewContext(
@@ -584,7 +939,7 @@ class UiSmokeTest {
         TableView<Row> table = (TableView<Row>) raw;
         for (Row row : table.getItems())
           if (row.number("id") == id) {
-            table.getSelectionModel().select(row);
+            table.getSelectionModel().clearAndSelect(table.getItems().indexOf(row));
             return;
           }
       }
@@ -967,6 +1322,10 @@ class UiSmokeTest {
   }
 
   private static Timeline dismissDialogs() {
+    return dismissDialogs(false);
+  }
+
+  private static Timeline dismissDialogs(boolean accept) {
     Timeline closer =
         new Timeline(
             new KeyFrame(
@@ -978,7 +1337,7 @@ class UiSmokeTest {
                       for (Node node : nodes(window.getScene().getRoot()))
                         if (node instanceof DialogPane pane) {
                           ButtonType close =
-                              pane.getButtonTypes().contains(ButtonType.CANCEL)
+                              !accept && pane.getButtonTypes().contains(ButtonType.CANCEL)
                                   ? ButtonType.CANCEL
                                   : ButtonType.OK;
                           ((Button) pane.lookupButton(close)).fire();

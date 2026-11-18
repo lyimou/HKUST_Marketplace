@@ -89,7 +89,7 @@ class BorrowRequestExpiryTest {
                 1000,
                 7 * 86400,
                 "Library",
-                List.of()),
+                ListingPhotoFixtures.one()),
             true,
             0);
     service.moderate(admin, id, true, "", service.detail(admin, id, false).number("revision"));

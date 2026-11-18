@@ -72,7 +72,7 @@ class MarketplaceCoverageTest {
         1000,
         2592000,
         "Library",
-        List.of());
+        ListingPhotoFixtures.one());
   }
 
   private MarketplaceService.ListingInput input(

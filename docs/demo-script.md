@@ -44,7 +44,7 @@ $env:JAVA_HOME = 'C:\path\to\jdk-21'
    - On HTTP 429/timeout, explain the free-model rate limit and use `glm-4.5-flash` or the manual description; do not block the demo.
 5. **Preview as buyer**: show the buyer-style card (must be LIVE/available, not grey PREVIEW).
 6. **Submit for review** → confirm; return to My listings and show PENDING at the top of the default order. Point out the selected navigation page highlight.
-7. Sign in as **ADMIN** → Review submissions → **View as buyer / details** to inspect all photos and the description → **Approve selected**.
+7. Sign in as **ADMIN** → Review submissions → **View details** to inspect all photos, the full description and stored metadata → **Approve selected**.
 8. Return to SELLER → show the approval notification and LIVE status in My listings.
 
 ## 3. Buyer: browse, offer, chat (about 3 minutes)
