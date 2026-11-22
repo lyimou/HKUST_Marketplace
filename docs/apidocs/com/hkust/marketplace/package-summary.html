@@ -37,7 +37,7 @@ loadScripts(document, 'script');</script>
 <li>
 <p>Package:</p>
 <ul>
-<li>Description</li>
+<li><a href="#package-description">Description</a></li>
 <li>Related Packages</li>
 <li><a href="#class-summary">Classes and Interfaces</a></li>
 </ul>
@@ -48,7 +48,7 @@ loadScripts(document, 'script');</script>
 <div id="navbar-sub-list">
 <ul class="sub-nav-list">
 <li>Package:&nbsp;</li>
-<li>Description&nbsp;|&nbsp;</li>
+<li><a href="#package-description">Description</a>&nbsp;|&nbsp;</li>
 <li>Related Packages&nbsp;|&nbsp;</li>
 <li><a href="#class-summary">Classes and Interfaces</a></li>
 </ul>
@@ -68,6 +68,149 @@ loadScripts(document, 'script');</script>
 </div>
 <hr>
 <div class="package-signature">package <span class="element-name">com.hkust.marketplace</span></div>
+<section class="package-description" id="package-description">
+<div class="block">HKUST Marketplace implementation and course task reference.
+
+ <p><a href="MarketplaceApp.html" title="class in com.hkust.marketplace"><code>MarketplaceApp</code></a> provides the JavaFX workspaces. <a href="MarketplaceService.html" title="class in com.hkust.marketplace"><code>MarketplaceService</code></a> checks
+ sessions, roles and ownership and applies changes through <a href="Database.html" title="class in com.hkust.marketplace"><code>SQLite transactions</code></a>.
+ The table links course requirements to the code that handles them.
+
+ <h2 id="implemented-tasks">Implemented tasks</h2>
+
+ <table>
+ <caption>Buyer tasks</caption>
+ <thead><tr><th scope="col">Task</th><th scope="col">Behavior and implementation</th></tr></thead>
+ <tbody>
+ <tr id="task-1-1"><th scope="row">1.1 Buyer Registration</th><td>
+ <a href="MarketplaceApp.html#registration(java.lang.Runnable)"><code>Registration</code></a> checks required values and matching passwords.
+ <a href="MarketplaceService.html#register(java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String)"><code>MarketplaceService.register(java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String)</code></a> enforces username uniqueness across roles and stores an
+ optional residence for buyers.</td></tr>
+ <tr id="task-1-2"><th scope="row">1.2 Buyer Login</th><td>
+ <a href="MarketplaceService.html#login(java.lang.String,java.lang.String,java.lang.String)"><code>MarketplaceService.login(java.lang.String, java.lang.String, java.lang.String)</code></a> checks the selected role, active account and password before
+ issuing a session. <a href="MarketplaceService.html#logout(com.hkust.marketplace.MarketplaceService.Session)"><code>MarketplaceService.logout(com.hkust.marketplace.MarketplaceService.Session)</code></a> revokes that session.</td></tr>
+ <tr id="task-1-3"><th scope="row">1.3 Browse Marketplace</th><td>
+ <a href="MarketplaceService.html#browseListings(com.hkust.marketplace.MarketplaceService.Session,java.lang.String,com.hkust.marketplace.MarketplaceService.BrowseFilters)"><code>MarketplaceService.browseListings(com.hkust.marketplace.MarketplaceService.Session, java.lang.String, com.hkust.marketplace.MarketplaceService.BrowseFilters)</code></a> applies title/seller search and filters for category,
+ type, condition, meet-up location and sale price. <a href="MarketplaceApp.html#quickPreview(long)"><code>Quick preview</code></a>
+ shows photos and item information without counting a detail visit.</td></tr>
+ <tr id="task-1-4"><th scope="row">1.4 Listing Details</th><td>
+ <a href="MarketplaceApp.html#detail(long,boolean)"><code>MarketplaceApp.detail(long, boolean)</code></a> shows item details and the seller's reputation, with actions
+ appropriate to the listing's type and availability. The service checks access on every
+ <a href="MarketplaceService.html#detail(com.hkust.marketplace.MarketplaceService.Session,long,boolean)"><code>detail read</code></a> and <a href="MarketplaceService.html#report(com.hkust.marketplace.MarketplaceService.Session,long,boolean,java.lang.String)"><code>report</code></a>.</td></tr>
+ <tr id="task-1-5"><th scope="row">1.5 Offers, Borrow Requests, Claims and Chat</th><td>
+ <a href="MarketplaceService.html#propose(com.hkust.marketplace.MarketplaceService.Session,long,com.hkust.marketplace.MarketplaceService.Terms,java.lang.String)"><code>MarketplaceService.propose(com.hkust.marketplace.MarketplaceService.Session, long, com.hkust.marketplace.MarketplaceService.Terms, java.lang.String)</code></a> checks terms, quotas and availability for each listing type.
+ <a href="MarketplaceService.html#openChat(com.hkust.marketplace.MarketplaceService.Session,long,long)"><code>MarketplaceService.openChat(com.hkust.marketplace.MarketplaceService.Session, long, long)</code></a> opens the private buyer/seller conversation, and
+ <a href="MarketplaceService.html#messages(com.hkust.marketplace.MarketplaceService.Session,long,java.lang.String)"><code>MarketplaceService.messages(com.hkust.marketplace.MarketplaceService.Session, long, java.lang.String)</code></a> searches its retained history and formal proposals.</td></tr>
+ <tr id="task-1-6"><th scope="row">1.6 Favourites, Bookmarks and Following</th><td>
+ <a href="MarketplaceService.html#saveAssociation(com.hkust.marketplace.MarketplaceService.Session,java.lang.String,java.lang.String,boolean)"><code>MarketplaceService.saveAssociation(com.hkust.marketplace.MarketplaceService.Session, java.lang.String, java.lang.String, boolean)</code></a> stores buyer preferences. The corresponding
+ <a href="MarketplaceService.html#listings(com.hkust.marketplace.MarketplaceService.Session,java.lang.String)"><code>listing scopes</code></a> use those records. When a listing is first
+ approved, the seller's followers are notified.</td></tr>
+ <tr id="task-1-7"><th scope="row">1.7 My Deals</th><td>
+ <a href="MarketplaceApp.html#deals(boolean)"><code>MarketplaceApp.deals(boolean)</code></a> opens deal history, listings and chats. Buyers can
+ <a href="MarketplaceService.html#complete(com.hkust.marketplace.MarketplaceService.Session,long)"><code>complete or return a deal</code></a>. <a href="MarketplaceService.html#runMaintenance()"><code>MarketplaceService.runMaintenance()</code></a>
+ issues borrow reminders and processes automatic returns at the agreed due date.</td></tr>
+ <tr id="task-1-8"><th scope="row">1.8 Manage Buyer Profile</th><td>
+ <a href="MarketplaceApp.html#profile()"><code>MarketplaceApp.profile()</code></a> shows the buyer's editable information. The shared
+ <a href="MarketplaceService.html#updateProfile(com.hkust.marketplace.MarketplaceService.Session,java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String)"><code>update</code></a> checks the current password, validates the avatar
+ and invalidates existing sessions after a password change.</td></tr>
+ <tr id="task-1-9"><th scope="row">1.9 Buyer Notification Board</th><td>
+ <a href="MarketplaceService.html#notifications(com.hkust.marketplace.MarketplaceService.Session,boolean)"><code>MarketplaceService.notifications(com.hkust.marketplace.MarketplaceService.Session, boolean)</code></a> reads the buyer's notices, with urgent items first and
+ context available in details. <a href="MarketplaceService.html#notificationAction(com.hkust.marketplace.MarketplaceService.Session,long,java.lang.String)"><code>Read, archive, restore
+ and delete</code></a> operate only on the current recipient's notices.</td></tr>
+ <tr id="task-1-10"><th scope="row">1.10 Deal History</th><td>
+ The history mode of <a href="MarketplaceApp.html#deals(boolean)"><code>MarketplaceApp.deals(boolean)</code></a> filters completed and returned deals, shows
+ charts and milestones, and uses <a href="Exports.html#write(java.nio.file.Path,java.lang.String,java.util.List,java.lang.String...)"><code>Exports.write(java.nio.file.Path, java.lang.String, java.util.List&lt;com.hkust.marketplace.Row&gt;, java.lang.String...)</code></a> for CSV and PDF.</td></tr>
+ <tr id="task-1-11"><th scope="row">1.11 Review and Rate Sellers</th><td>
+ <a href="MarketplaceService.html#review(com.hkust.marketplace.MarketplaceService.Session,long,int,java.lang.String,boolean)"><code>MarketplaceService.review(com.hkust.marketplace.MarketplaceService.Session, long, int, java.lang.String, boolean)</code></a> permits one review per completed or returned deal. The
+ <a href="MarketplaceApp.html#sellerReviewsPopup(long)"><code>seller review window</code></a> preserves public anonymity,
+ shows the visible ratings average and sorts by recent or helpful. A buyer may
+ <a href="MarketplaceService.html#helpful(com.hkust.marketplace.MarketplaceService.Session,long)"><code>vote once</code></a> on another buyer's visible review.</td></tr>
+ </tbody>
+ </table>
+
+ <table>
+ <caption>Seller tasks</caption>
+ <thead><tr><th scope="col">Task</th><th scope="col">Behavior and implementation</th></tr></thead>
+ <tbody>
+ <tr id="task-2-1"><th scope="row">2.1 Seller Registration</th><td>
+ The shared <a href="MarketplaceApp.html#registration(java.lang.Runnable)"><code>form</code></a> shows optional seller bio and meet-up
+ preferences. <a href="MarketplaceService.html#register(java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String)"><code>MarketplaceService.register(java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String)</code></a> enforces the shared account rules.</td></tr>
+ <tr id="task-2-2"><th scope="row">2.2 Seller Login</th><td>
+ <a href="MarketplaceService.html#login(java.lang.String,java.lang.String,java.lang.String)"><code>MarketplaceService.login(java.lang.String, java.lang.String, java.lang.String)</code></a> requires matching seller credentials and an active account.</td></tr>
+ <tr id="task-2-3"><th scope="row">2.3 Create a Listing</th><td>
+ The <a href="MarketplaceApp.html#editor(com.hkust.marketplace.Row)"><code>editor</code></a> supports drafts, type-specific fields, ordered photos
+ and buyer preview. <a href="Photos.html#load(java.nio.file.Path)"><code>Photos.load(java.nio.file.Path)</code></a> validates images and <a href="MarketplaceService.html#saveListing(com.hkust.marketplace.MarketplaceService.Session,long,long,com.hkust.marketplace.MarketplaceService.ListingInput,boolean,long)"><code>MarketplaceService.saveListing(com.hkust.marketplace.MarketplaceService.Session, long, long, com.hkust.marketplace.MarketplaceService.ListingInput, boolean, long)</code></a>
+ checks the final listing before a draft enters pending review.</td></tr>
+ <tr id="task-2-4"><th scope="row">2.4 AI-Assisted Description</th><td>
+ <a href="AiClient.html#generateDescription(java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String)"><code>AiClient.generateDescription(java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String)</code></a> builds and checks suggestions at three lengths. In the
+ <a href="MarketplaceApp.html#editor(com.hkust.marketplace.Row)"><code>editor</code></a>, sellers can edit, apply or discard suggestions; a failed
+ request leaves the draft editable.</td></tr>
+ <tr id="task-2-5"><th scope="row">2.5 My Listings</th><td>
+ <a href="MarketplaceApp.html#browse(java.lang.String)"><code>My listings</code></a> shows the seller's own inventory and previews.
+ <a href="MarketplaceService.html#saveListing(com.hkust.marketplace.MarketplaceService.Session,long,long,com.hkust.marketplace.MarketplaceService.ListingInput,boolean,long)"><code>MarketplaceService.saveListing(com.hkust.marketplace.MarketplaceService.Session, long, long, com.hkust.marketplace.MarketplaceService.ListingInput, boolean, long)</code></a> and <a href="MarketplaceService.html#removeListing(com.hkust.marketplace.MarketplaceService.Session,long,java.lang.String,boolean)"><code>MarketplaceService.removeListing(com.hkust.marketplace.MarketplaceService.Session, long, java.lang.String, boolean)</code></a> check
+ ownership and listing state before changes.</td></tr>
+ <tr id="task-2-6"><th scope="row">2.6 Offer and Request Management</th><td>
+ Sellers may <a href="MarketplaceService.html#counter(com.hkust.marketplace.MarketplaceService.Session,long,com.hkust.marketplace.MarketplaceService.Terms,long)"><code>counter</code></a>, <a href="MarketplaceService.html#accept(com.hkust.marketplace.MarketplaceService.Session,long,long)"><code>accept</code></a>
+ or <a href="MarketplaceService.html#declineOrWithdraw(com.hkust.marketplace.MarketplaceService.Session,long,long)"><code>decline</code></a> eligible requests. Acceptance stores
+ the agreed terms; expired unaccepted borrowing requests are rejected automatically.</td></tr>
+ <tr id="task-2-7"><th scope="row">2.7 Manage Seller Profile</th><td>
+ <a href="MarketplaceService.html#updateProfile(com.hkust.marketplace.MarketplaceService.Session,java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String)"><code>MarketplaceService.updateProfile(com.hkust.marketplace.MarketplaceService.Session, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String)</code></a> authorizes profile changes and allows sellers to edit
+ their bio and preferred meet-up locations in addition to shared profile fields.</td></tr>
+ <tr id="task-2-8"><th scope="row">2.8 Seller Notification Board</th><td>
+ The shared <a href="MarketplaceApp.html#notifications()"><code>board</code></a> includes seller-specific approvals,
+ requests, ratings and deal updates. <a href="MarketplaceService.html#unread(com.hkust.marketplace.MarketplaceService.Session)"><code>MarketplaceService.unread(com.hkust.marketplace.MarketplaceService.Session)</code></a> supplies the unread badge.</td></tr>
+ <tr id="task-2-9"><th scope="row">2.9 Seller Statistics</th><td>
+ <a href="MarketplaceService.html#statistics(com.hkust.marketplace.MarketplaceService.Session,long,long,boolean)"><code>MarketplaceService.statistics(com.hkust.marketplace.MarketplaceService.Session, long, long, boolean)</code></a> aggregates views, requests and completed deals by week
+ or month. <a href="MarketplaceApp.html#stats()"><code>MarketplaceApp.stats()</code></a> shows charts and the review average, saves metric choices,
+ and exports PDF or Excel.</td></tr>
+ <tr id="task-2-10"><th scope="row">2.10 Review and Feedback Handling</th><td>
+ <a href="MarketplaceApp.html#reviews(long)"><code>MarketplaceApp.reviews(long)</code></a> shows feedback with reply templates and analytics. The seller
+ can <a href="MarketplaceService.html#reply(com.hkust.marketplace.MarketplaceService.Session,long,java.lang.String)"><code>reply to the reviewer</code></a>, <a href="MarketplaceService.html#report(com.hkust.marketplace.MarketplaceService.Session,long,boolean,java.lang.String)"><code>flag
+ feedback</code></a> and <a href="MarketplaceService.html#storeSentiment(com.hkust.marketplace.MarketplaceService.Session,long,java.lang.String)"><code>save a validated AI sentiment</code></a>.</td></tr>
+ </tbody>
+ </table>
+
+ <table>
+ <caption>Administrator tasks</caption>
+ <thead><tr><th scope="col">Task</th><th scope="col">Behavior and implementation</th></tr></thead>
+ <tbody>
+ <tr id="task-3-1"><th scope="row">3.1 Administrator Login</th><td>
+ <a href="MarketplaceService.html#seedAdmin()"><code>MarketplaceService.seedAdmin()</code></a> initializes the development account when needed. The shared
+ <a href="MarketplaceService.html#login(java.lang.String,java.lang.String,java.lang.String)"><code>login</code></a> checks the administrator role and account status.</td></tr>
+ <tr id="task-3-2"><th scope="row">3.2 Listing Review and Approval</th><td>
+ <a href="MarketplaceApp.html#browse(java.lang.String)"><code>Review submissions</code></a> offers pending listing inspection and batch
+ actions. <a href="MarketplaceService.html#moderate(com.hkust.marketplace.MarketplaceService.Session,long,boolean,java.lang.String,long)"><code>MarketplaceService.moderate(com.hkust.marketplace.MarketplaceService.Session, long, boolean, java.lang.String, long)</code></a> rechecks the revision, requires a rejection reason
+ and notifies the seller.</td></tr>
+ <tr id="task-3-3"><th scope="row">3.3 Manage Users</th><td>
+ <a href="MarketplaceApp.html#users()"><code>MarketplaceApp.users()</code></a> shows searchable accounts and allowed actions. The service
+ <a href="MarketplaceService.html#addAccount(com.hkust.marketplace.MarketplaceService.Session,java.lang.String,java.lang.String,java.lang.String,java.lang.String)"><code>creates accounts</code></a>, <a href="MarketplaceService.html#userDetail(com.hkust.marketplace.MarketplaceService.Session,long)"><code>scopes account inspection</code></a> and <a href="MarketplaceService.html#accountStatus(com.hkust.marketplace.MarketplaceService.Session,long,java.lang.String)"><code>enforces lifecycle changes</code></a>
+ without destroying transaction history.</td></tr>
+ <tr id="task-3-4"><th scope="row">3.4 Manage Administrator Profile</th><td>
+ <a href="MarketplaceApp.html#profile()"><code>MarketplaceApp.profile()</code></a> exposes shared profile fields for administrators.
+ <a href="MarketplaceService.html#updateProfile(com.hkust.marketplace.MarketplaceService.Session,java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String)"><code>MarketplaceService.updateProfile(com.hkust.marketplace.MarketplaceService.Session, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String)</code></a> checks the current password and revokes sessions on
+ password change.</td></tr>
+ <tr id="task-3-5"><th scope="row">3.5 All Deals</th><td>
+ <a href="MarketplaceService.html#deals(com.hkust.marketplace.MarketplaceService.Session)"><code>MarketplaceService.deals(com.hkust.marketplace.MarketplaceService.Session)</code></a> projects deals across accounts for administrators. The
+ <a href="MarketplaceApp.html#deals(boolean)"><code>table</code></a> filters and exports administered records as CSV or Excel.
+ A borrowing deal stays highlighted after its due time until the seller
+ <a href="MarketplaceService.html#confirmBorrowReturn(com.hkust.marketplace.MarketplaceService.Session,long)"><code>confirms receipt</code></a>, even after its system return.</td></tr>
+ <tr id="task-3-6"><th scope="row">3.6 Administrator Notification Board</th><td>
+ The shared <a href="MarketplaceApp.html#notifications()"><code>board</code></a> filters submissions, reports and account
+ updates by category, date and urgency. <a href="MarketplaceService.html#notificationAction(com.hkust.marketplace.MarketplaceService.Session,long,java.lang.String)"><code>MarketplaceService.notificationAction(com.hkust.marketplace.MarketplaceService.Session, long, java.lang.String)</code></a> scopes
+ read, archive, restore and delete operations to the administrator's own notices.</td></tr>
+ <tr id="task-3-7"><th scope="row">3.7 Manage All Listings</th><td>
+ Administrators can create for a seller using <a href="MarketplaceApp.html#editor(com.hkust.marketplace.Row)"><code>MarketplaceApp.editor(com.hkust.marketplace.Row)</code></a>, review and edit
+ listings, <a href="MarketplaceService.html#removeListing(com.hkust.marketplace.MarketplaceService.Session,long,java.lang.String,boolean)"><code>take down or soft-delete</code></a> listings, and
+ inspect their <a href="MarketplaceService.html#versions(com.hkust.marketplace.MarketplaceService.Session,long)"><code>version history</code></a>. The <a href="MarketplaceService.html#reports(com.hkust.marketplace.MarketplaceService.Session)"><code>reports list</code></a> shows the current target state; <a href="MarketplaceService.html#decideReport(com.hkust.marketplace.MarketplaceService.Session,long,com.hkust.marketplace.MarketplaceService.ReportDecision,java.lang.String)"><code>MarketplaceService.decideReport(com.hkust.marketplace.MarketplaceService.Session, long, com.hkust.marketplace.MarketplaceService.ReportDecision, java.lang.String)</code></a> prevents
+ another takedown of the same listing.</td></tr>
+ <tr id="task-3-8"><th scope="row">3.8 Seller Ratings</th><td>
+ <a href="MarketplaceApp.html#reviews(long)"><code>MarketplaceApp.reviews(long)</code></a> filters reviews by user, rating and date. The administrator can
+ <a href="MarketplaceService.html#adminReviewDetail(com.hkust.marketplace.MarketplaceService.Session,long)"><code>inspect the original deal</code></a>,
+ <a href="MarketplaceService.html#hideReview(com.hkust.marketplace.MarketplaceService.Session,long,java.lang.String)"><code>hide a review with a reason</code></a> or
+ <a href="MarketplaceService.html#decideReport(com.hkust.marketplace.MarketplaceService.Session,long,com.hkust.marketplace.MarketplaceService.ReportDecision,java.lang.String)"><code>record a report decision</code></a>; hidden reviews stay out of public
+ lists and averages. Already moderated targets can be reviewed without another takedown or hide.</td></tr>
+ </tbody>
+ </table></div>
+</section>
 <section class="summary">
 <ul class="summary-list">
 <li>

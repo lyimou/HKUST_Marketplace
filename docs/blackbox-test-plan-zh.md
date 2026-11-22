@@ -186,7 +186,7 @@ AI 網路/配額失敗時記為 BLOCKED，手動填回固定 description 即可�
 | ID | 操作 / 輸入 | 預期結果 | 對應 |
 |---|---|---|---|
 | 06.01 | B1 觀察 S01 卡片、Quick preview、Open details | 標題、S1、Books、SELL、HK$80、USED、Library、posted、LIVE、封面 2、HKUST badge、未評分提示正確；細節完整 | T1.3、T1.4 |
-| 06.02 | S1 View as buyer 記下 Views=v；B1 Quick preview 關閉，再由 S1 重開看 Views；接著 B1 Open details 一次再看 | Quick preview、Seller 自看不加；Buyer 成功打開完整詳情增加 1 | T1.3、技術要求 view count |
+| 06.02 | S1 View as buyer 記下 Views=v；B1 Quick preview 關閉，再由 S1 重開看 Views；接著 B1 Open details 一次再看 | Quick preview 無交易、聊天或收藏按鈕；完整詳情由頂部開啟；Quick preview、Seller 自看不加；Buyer 成功打開完整詳情增加 1 | T1.3、技術要求 view count |
 | 06.03 | B1 收藏 S01；My favourites → Open details；取消收藏→Refresh→再收藏 | 保存/移除即時正確，仍指向同一商品，不建立副本 | T1.6、T1.4 |
 | 06.04 | B1 在 S01 詳情勾 Follow seller；Following feed 開詳情；取消 follow、刷新，再跟隨 | 現有 S1 商品進/離 feed；保持最後為跟隨，供新商品通知測試 | T1.6、T1.4 |
 | 06.05 | B1 Category bookmarks 勾 Stationery、Books；Browse bookmarked categories；取消 Books 再看 | S01 可因次分類 Stationery 被找到；儲存後重登入仍在 | T1.6（H）、T2.3（H） |
@@ -196,6 +196,9 @@ AI 網路/配額失敗時記為 BLOCKED，手動填回固定 description 即可�
 | 06.09 | B1 再從詳情/Conversations 重開同一 S01 Chat，搜尋 `PRIVATE`、`REPLY`、不存在字串、Clear search | 仍是同一歷史，不重建會話；搜尋正確、空結果清楚、清除後恢復 | T1.5 |
 | 06.10 | B1 Send 空白；再貼 message-4001.txt 發送；改貼 message-4000.txt 發送，捲到 BB14-END | 前兩次失敗且草稿不丟；4000 字元可讀到結尾、可複製，沒有省略後無法查看的內容 | T1.5、NFR |
 | 06.11 | B1 登出/登入，再搜尋長訊息結尾與最初 PRIVATE | 全部保留，跨重啟/登入可搜尋 | T1.5、G5 |
+| 06.12 | B1 在 Marketplace 只填 Max HK$=`100`，點 Search / refresh；再清空價格並重新搜尋 | S01（HK$80）可見、S03（HK$120）不見，LEND／GIVEAWAY 都不會被當成零價；清空後其他類型可再出現 | T1.3、UC-05 |
+| 06.13 | B1 在 Marketplace 選 **Title** 搜尋 S1 的 username，再改 **Seller** 並重新搜尋；A0 在 All listings 比較 **All displayed columns** 與 **Title** 搜尋 `Books` | Title 不會比對賣家或分類；Seller 能找到 S1 的刊登；All displayed columns 能找到分類為 Books 的刊登 | T1.3、T3.7（H） |
+| 06.14 | A0 在 Pending submissions 選一個目前沒有刊登的分類或類型，清空搜尋，再 Refresh | 選項仍可選並保留；表格顯示空結果。選回 All 恢復原列表 | T3.2（H） |
 
 ## 07．在 Buyer 已跟隨之後批量批准，其餘篩選一次完成
 
@@ -306,7 +309,7 @@ AI 網路/配額失敗時記為 BLOCKED，手動填回固定 description 即可�
 | 10.19 | 用00章同 DB 命令重開 W-A、W-S、W-B1、W-B2；查看 L02、提醒、原日期；再重啟一次或反覆 Refresh | catch-up 後 RETURNED、日期保留、提醒/Deal 不重複；資料跨重啟保留 | T1.7、T1.9、T2.8、G4/G5 |
 | 10.20 | L03/L04/L05 開始後在 B1 依次 self-return 長借用，暫關新 rating 表單 | 全部回 LIVE、quota 釋放，留給後面重用；不需等待原本2小時 | T1.7、T2.5 |
 
-**Overdue 紅色觀察（T3.5 H）**：在10.15先讓 A0 開 All deals，type=BORROWED/status=ACTIVE，於 due 前後 Refresh 並試 overdue=OVERDUE，觀察紅色。因 worker 約每秒即回收，這個中間狀態可能太短而看不到；若沒捕捉到，將「紅色樣式」記 NOT RUN/需可控時鐘補測，不能因已 RETURNED 就宣稱驗證過紅色，也不能只因看不到瞬間紅色就直接判 FAIL。Active/completed/overdue 篩選控件是否存在及其他狀態可照常測。
+**Overdue 紅色觀察（T3.5 H）**：接 10.16，A0 在 **All deals** 清除舊的 `ACTIVE` 篩選，改選 `Type=BORROWED`、`Status=RETURNED`、`Overdue=OVERDUE`。L06 應仍標紅，**Seller receipt confirmed** 顯示 **Awaiting seller**，Listing 已回 LIVE。S1 在 **Incoming requests & deals** 的 **Accepted deals** 選該筆 L06，按 **Confirm item received** 先 Cancel，再確認。A0 Refresh：該筆從 overdue 結果移除；清除 overdue 篩選後，仍為 RETURNED，原截止及完成時間不變，並可看到賣家確認時間。可接 10.19 用 L02 重複一次，核對離線補跑也會保留待確認狀態。
 
 如要額外驗證「所有 UI 關閉但獨立 worker 保持開啟」，使用附錄 A，同樣重用 L06，不新建商品。
 
@@ -320,15 +323,15 @@ AI 網路/配額失敗時記為 BLOCKED，手動填回固定 description 即可�
 | 11.02 | B1 對同一 S01 再 Rate seller 提交；B2 嘗試對自己的非S01交易當成S01評價 | 同一Deal不可重評；B2沒有S01 completed Deal可用作評價。只觀察UI隔離，不硬改ID | T1.11、G1 |
 | 11.03 | B2 G01：3 stars，`Collected the mug at Library. It is a white mug.`，不匿名 | 存一筆中性內容；S1看到B2 username而非Anonymous | T1.11 |
 | 11.04 | B1 L01：1 star，`The seller was late and the item did not work. I had a bad experience.`，不匿名 | 第三筆評價成功；最近排序以此在前；S1當下平均=(5+3+1)/3=3.00 | T1.11、T2.10 |
-| 11.05 | B2 找 S01 5星匿名評價 → Mark helpful 兩次；再對自己的 G01 評價點 helpful | 第一筆有用票只+1，不能重投；不能為自己的評價投票 | T1.11（H） |
-| 11.06 | 比較最近/Sort most helpful first；S1、B2看S01作者，A0 Seller ratings開Read full review核對Buyer/Seller及所屬商品/Deal context | 最有用把已投票那筆排前；普通角色只見Anonymous，Admin可追溯B1。PDF UC-26亦要求Deal context：若現有UI只有星數/正文/回覆、無法追查所屬商品/交易，該部分記FAIL/GAP，不假設有不存在的按鈕 | T1.11（H）、T3.8、UC-26 |
+| 11.05 | B2 從 S1 的商品詳情開 **Seller reviews**，在 S01 的匿名 5 星評價按 **Mark helpful**；再找自己的 G01 評價 | 第一筆有用票只 +1，按鈕變 **Marked helpful** 且不可再按；自己的評價不能投票 | T1.11（H） |
+| 11.06 | 在 **Seller reviews** 把 **Sort reviews by** 由 **Most recent** 切到 **Most helpful** 再切回；S1、B2看S01作者，A0 用 **Read full review** 核對 Buyer、Seller 和 Deal context | 最近優先時新評價在前；最有用時已投票的 5 星評價在前。普通角色只見 Anonymous，Admin 可追溯 B1 和交易 | T1.11（H）、T3.8、UC-26 |
 | 11.07 | B1 看 S1 其他LIVE商品的卡片/詳情及 Seller reviews | 平均3.00、三筆可見評價、verified badge一致；不是只在一個頁面更新 | T1.3、T1.4、T1.11 |
 | 11.08 | S1 Reviews & feedback 選匿名5星，選一個 reply template，改成 `Thank you! See you at Library again.` 並送出；B1看通知 | 模板可編輯，公開回覆正確；雖匿名仍送到真正B1，不是送B2 | T2.10、T1.9 |
 | 11.09 | S1 對5星正向內容 Analyze selected review with AI，等結果；依序對3星中性、1星負面各一次 | **LLM 第4、5、6次**；結果應為positive/neutral/negative，合理對應內容，存後重開仍在；失敗保留原label，不自動重試 | T2.10（H） |
 | 11.10 | S1 Feedback analytics，查看rating和sentiment圖，再離開重進 | 三星級各1；若分類成功且語義正確，三種sentiment各1。缺服務為BLOCKED，不把Unavailable算已分類 | T2.10（H） |
 | 11.11 | S1 Flag review 選1星負評，空原因先拒絕，再 `BB14 moderation test: inspect review.`；A0 Reports Inspect target | 建PENDING report且Admin能看完整評價/回覆/作者；報告本身不自動hide | T2.10、T3.6、UC-25 |
 | 11.12 | A0 Uphold & remove / hide target；resolution留空拒絕，修正 `BB14 upheld review report.` 確認；再嘗試處理同一 report | 隱藏1星，不重複處理；S1不能自行hide。普通角色平均變4.00，Admin仍有歷史 | T3.8、T2.10、UC-25 |
-| 11.13 | A0 Seller ratings 先搜尋buyer username=`bb14_buyer1`，再清空，依seller、score=3、日期=今天篩選，選中3星；Hide selected review 空理由拒絕，再 `BB14 direct moderation test.` | user/score/date條件生效；直接hide需理由；剩公開5星，平均5.00；Admin可見hidden狀態，普通頁看不到hidden/anonymous數字欄 | T3.8、T1.11 |
+| 11.13 | B1 先保持 **Seller reviews** 開啟；A0 **Seller ratings** 依 Buyer 欄搜尋 `bb14_buyer1`，再清空搜尋；按 Seller、Score=3、日期篩選後**重新選擇** B2 給 G01 的 3 星評價。點 **Hide selected review** 先留空，再填 `BB14 direct moderation test.`，確認框核對商品、參與者、星數和正文後才按 OK | 空理由不會隱藏任何評價；只有選中的 3 星變為 Hidden=Yes。切回 B1、S1 視窗或按 Refresh，雙方都只見公開 5 星，平均 5.00；Admin 仍可查被隱藏的原紀錄 | T3.8、T1.11、UC-26 |
 
 LLM 總預算到這裡最多6次。若語義錯或產生幻覺，留下原始回覆/截圖並記FAIL；不反覆請求直到「抽到正確答案」。
 
@@ -365,12 +368,13 @@ LLM 總預算到這裡最多6次。若語義錯或產生幻覺，留下原始回
 | 13.04 | B1在My deals開SOLD S01、B2開GIVEN G01，Report listing先空理由、再各填 `BB14 completed-item issue.` | 空理由拒絕；公開SOLD/GIVEN仍可報，生成PENDING report，不自動下架。沒有題目未規定的任意截止天數 | T1.4、UC-14 |
 | 13.05 | A0 Reports逐筆Inspect target；Dismiss report先Cancel、再以 `BB14 dismissed after inspection.`確認 | 取消保留；確認有resolution，商品保持SOLD/GIVEN；真正reporter收到可讀結果 | T3.6、UC-25 |
 | 13.06 | B1收藏S03並保留open offer；B2僅在S03聊天，不offer。記錄兩人的S03移除通知數 | 建立「有active offer」和「chat-only」對照；避免只比較總未讀數 | T1.9 |
-| 13.07 | B1在仍LIVE S03提交Report reason=`BB14 stale target`，讓最終確認框保持開啟；A0在All listings Take down selected，空理由先拒絕，再 `BB14-S03 takedown test.`確認 | 原商品REMOVED，Seller收到原因；只有相關open offer Buyer收到下架通知，B2無此類通知；open request取消 | T3.7、T1.9、T2.8 |
+| 13.07 | B1在仍LIVE S03先提交並確認一筆舉報 `BB14 report before takedown`；再開第二筆 `BB14 stale target`，把最終確認框保持開啟。A0在 **All listings** 按 **Take down**，空理由先拒絕，再用 `BB14-S03 takedown test.` 確認 | 原商品REMOVED，Seller收到原因；只有相關open offer Buyer收到下架通知，B2無此類通知；open request取消。已提交的首筆舉報留給 13.13 | T3.7、T1.9、T2.8 |
 | 13.08 | 回B1按舊Report最終OK，再Refresh favourites/detail嘗試Report或Make offer | 舊畫面仍被API拒絕，不增加report；目前Report/交易disabled；收藏歷史仍能讀、可取消收藏，不能繞過移除 | T1.4、T1.6、G1、UC-14 A2 |
 | 13.09 | S1看已REMOVED S03，Buyer歷史/聊天，A0再查看該record | 管理、歷史追溯保留；不能因沒有可交易性就物理毀掉歷史 | T2.5、T3.7、G5 |
 | 13.10 | B1在仍公開X01提交report=`BB14 listing report test.`；A0 Reports Inspect target，Uphold並填resolution=`BB14 upheld listing report.`，先Cancel最終確認 | 提交report不自動移除；Admin可查商品/Seller/內容；取消處理時仍PENDING且商品LIVE | T1.4、T3.6、UC-25 |
 | 13.11 | A0對X01同report再次Uphold並確認，再嘗試重複resolve並Inspect target | report為REVIEWED、X01被移除，B1收結果、S2收移除原因；不能重複處理；被移除目標歷史仍可查、不復活 | T3.7、T3.6、UC-25 |
 | 13.12 | A0對已REMOVED的X01做Delete selected（先Cancel，再確認）；S2重新登入My listings/通知 | Cancel不刪；確認軟刪除且Buyer不可新交易；舊管理版本與已存在請求/聊天可追溯 | T3.7（H）、T3.3歷史規則 |
+| 13.13 | A0 開 **Reports**，選 13.07 的 `BB14 report before takedown`，按 **Inspect target** 核對 S03 的下架理由，再用 **Record as reviewed** 填 `Already taken down; no further action.` | 舉報仍可查；處理前 Status=PENDING、Target status=REMOVED，**Uphold & remove / hide target** 不可按。確認後舉報為 REVIEWED，原下架理由及版本不變，賣家不會再收到下架通知 | T3.7、UC-25 A3 |
 
 ## 14．用同一套步驟檢查三個角色通知及共同介面
 
@@ -378,14 +382,15 @@ LLM 總預算到這裡最多6次。若語義錯或產生幻覺，留下原始回
 
 | ID | 操作 / 輸入 | 預期結果 | 對應 |
 |---|---|---|---|
-| 14.01 | 每個角色開Notification board，核對分類、時間、message/context及badge；普通角色Read/view | 內容完整可讀，沒有系統會話/Deal/request編號、ref id欄；Urgent/Read為Yes/No；真正商品名#123保留 | T1.9、T2.8、T3.6 |
-| 14.02 | 用S03下架/借用提醒等urgent與一般通知比較順序、反白；改category/urgent/日期/搜尋 | Urgent在前、篩選和日期實際有效，不是只改標籤 | T1.9（H）、T2.8（H）、T3.6（H） |
+| 14.01 | 每個角色開Notification board，核對分類、時間、Message 及 badge；列表無 Context 欄，按 Read / view 才看到詳細背景 | 內容完整可讀，沒有系統會話/Deal/request編號、ref id欄；Urgent/Read為Yes/No；真正商品名#123保留 | T1.9、T2.8、T3.6 |
+| 14.02 | 用S03下架/借用提醒等urgent與一般通知比較順序、反白；改category/urgent/日期/搜尋；再開啟 Show archived，選一個目前沒有記錄的類別 | Urgent在前；篩選和日期有效；適用於該角色的分類及 Yes/No 仍可選，沒有符合的記錄時顯示空結果 | T1.9（H）、T2.8（H）、T3.6（H） |
 | 14.03 | 記badge U，選一筆未讀 Read/view，再Mark selected read同一筆 | 未讀減1且不重複減；其他角色badge不被錯改；輪詢更新容許數秒 | T1.9、T2.8、T3.6 |
 | 14.04 | Archive selected；主列表消失，Show archived後找到；Restore | 分類/內容/時間保留；restore回主列表，沒有生成另一筆新通知 | T1.9、T2.8、T3.6 |
 | 14.05 | 選一筆非關鍵通知Delete，先Cancel再確認，重登入 | Cancel仍在；確認後主/archived都不再顯示。不要刪掉尚未截圖的關鍵證據 | T1.9、T2.8、T3.6 |
 | 14.06 | B2查看自己的通知，搜尋B1私聊token和B1專屬借用商品提醒；A0查三類系統通知 | B2不能看到B1通知；A0有新提交/舉報/帳號變更記錄，非只顯示一種 | G1、T3.6 |
 | 14.07 | 三角色依次切兩三個頁面、開/關Create listing等臨時窗 | 現在頁面有唯一高亮；臨時窗不亂改背後選中頁；共用聊天/通知/profile風格及操作一致 | NFR |
 | 14.08 | 對一條長聊天/長提示捲到BB14-END、選取複製、調整窗大小，取消一個確認 | 全文可達，不是不可展開的...；Cancel保持原資料；日期日曆月份/星期為英文 | NFR、T1.5 |
+| 14.09 | 在 Notification board 選一列，按 Shift 選取相隔幾行的另一列；再移開焦點或取消選取 | 範圍選取正確；取消選取後每列訊息仍可讀，不用點該列才恢復 | NFR、T1.9、T2.8、T3.6 |
 
 ## 15．Seller 批量刪除，混合不可刪的已成交項目
 
@@ -405,11 +410,11 @@ LLM 總預算到這裡最多6次。若語義錯或產生幻覺，留下原始回
 |---|---|---|---|
 | 16.01 | B1 Manage profile改Full name=`BB14 Buyer One Updated`、Residence=`Hall I`；current password空/錯、姓名空分別Save | 全拒絕，不部分保存；新姓名可見不等於已落庫，要重開核對 | T1.8（H） |
 | 16.02 | B1選photo-1.png作頭像，試fake-image及>5MiB檔，current password用有效值保存；重登入，再Remove picture並保存 | 有效頭像保存/移除，無效拒絕，不清掉既有資料；驗證current password | T1.8（optional H） |
-| 16.03 | S1 profile改name=`BB14 Seller One Updated`、Bio=`BB14 updated seller bio.`、locations=`Library, Atrium`，錯current拒絕再正確保存；有效/壞avatar也測一次 | Seller資料及照片重開保留；Buyer看到新Seller名字/bio，無跨帳號污染 | T2.7（H） |
+| 16.03 | S1 profile改name=`BB14 Seller One Updated`、Bio=`BB14 updated seller bio.`、locations=`Library, Atrium`，錯current拒絕再正確保存；有效/壞avatar也測一次 | 表單沒有 Residence；Seller資料及照片重開保留；Buyer看到新Seller名字/bio，無跨帳號污染 | T2.7（H）、UC-02 |
 | 16.04 | W-B2暫以B1登入形成第二session；W-B1 profile依次試弱新密碼、confirm不同，最後 `CampusNext!2026` 並有效current | 強度meter隨輸入更新；錯誤不改密碼；成功後本視窗回登入 | T1.8（H） |
 | 16.05 | 第二個B1視窗Refresh/開受保護頁；再用舊/新密碼登入 | 另一session也失效；舊密碼失敗，新密碼成功；W-B2重新登入B2 | T1.8（H）、G1 |
 | 16.06 | S1同樣開兩session，用有效current改為 `CampusNext!2026`，核對舊/新密碼及第二窗；之後多餘窗關掉 | Seller同樣全session撤銷，商品/歷史不丟 | T2.7（H） |
-| 16.07 | W-A與暫用W-B2同時登入A1；W-A Manage profile改name=`BB14 Admin Updated`，選photo-2.jpg並試fake-image拒絕；錯current、弱密碼、confirm不同各測；有效後改新密碼CampusNext!2026 | Admin同樣驗證/強度回饋；有效頭像保存、壞圖不取代；改密碼後兩個session失效，舊密碼不行、新密碼可用。W-A回A0、W-B2回B2 | T3.4（H） |
+| 16.07 | W-A與暫用W-B2同時登入A1；W-A Manage profile改name=`BB14 Admin Updated`，選photo-2.jpg並試fake-image拒絕；錯current、弱密碼、confirm不同各測；有效後改新密碼CampusNext!2026 | 表單沒有 Residence、Bio 或 meet-up locations；有效頭像保存、壞圖不取代；改密碼後兩個session失效，舊密碼不行、新密碼可用。W-A回A0、W-B2回B2 | T3.4（H）、UC-02 |
 | 16.08 | B2 profile新密碼=`Aa1!xxxxxxxx`（12字元），有效current保存並重新登入；再改為password-128.txt內容 | 12與128兩個實際保存邊界成功，舊密碼失效 | T1.8、密碼規則 |
 | 16.09 | B2嘗試改成password-129.txt，用目前128字元作current；拒絕後重登入 | 129拒絕且128仍可用，沒有部分改密碼。後續B2用128字元 | T1.8 |
 

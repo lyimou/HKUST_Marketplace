@@ -9,6 +9,8 @@ import java.util.*;
 import java.util.concurrent.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class MarketplaceServiceTest {
   @TempDir Path temp;
@@ -74,6 +76,61 @@ class MarketplaceServiceTest {
     Row l = service.detail(admin, id, false);
     service.moderate(admin, id, true, "", l.number("revision"));
     return id;
+  }
+
+  private long browseListing(String title, String type, long price) {
+    MarketplaceService.ListingInput fixture =
+        new MarketplaceService.ListingInput(
+            title,
+            "Books",
+            "Stationery",
+            type,
+            "USED",
+            "For campus use",
+            price,
+            86400,
+            "Library",
+            ListingPhotoFixtures.one());
+    long id = service.saveListing(seller, 0, sellerId, fixture, true, 0);
+    service.moderate(admin, id, true, "", service.detail(admin, id, false).number("revision"));
+    return id;
+  }
+
+  private List<Long> browseMatches(
+      MarketplaceService.ListingSearchField field, String term, Long minimum, Long maximum) {
+    return service.browseListings(
+            buyer,
+            "all",
+            new MarketplaceService.BrowseFilters(field, term, null, null, null, null, minimum, maximum))
+        .stream()
+        .map(row -> row.number("id"))
+        .toList();
+  }
+
+  @Test
+  void buyerPriceBoundsOnlyApplyToSales() {
+    long affordable = browseListing("Exam guide", "SELL", 1000);
+    long expensive = browseListing("Lecture notes", "SELL", 2000);
+    browseListing("Library textbook", "LEND", 0);
+    browseListing("Spare notebook", "GIVEAWAY", 0);
+    MarketplaceService.ListingSearchField all = MarketplaceService.ListingSearchField.TITLE_OR_SELLER;
+    assertEquals(4, browseMatches(all, "", null, null).size());
+    assertEquals(List.of(affordable), browseMatches(all, "", null, 1000L));
+    assertEquals(List.of(expensive), browseMatches(all, "", 2000L, null));
+  }
+
+  @Test
+  void buyerListingSearchCanRestrictTheField() {
+    long books = browseListing("Books for class", "SELL", 1000);
+    browseListing("Lecture notes", "SELL", 2000);
+    MarketplaceService.ListingSearchField title = MarketplaceService.ListingSearchField.TITLE;
+    MarketplaceService.ListingSearchField seller = MarketplaceService.ListingSearchField.SELLER;
+    MarketplaceService.ListingSearchField all = MarketplaceService.ListingSearchField.TITLE_OR_SELLER;
+    assertEquals(List.of(books), browseMatches(title, "BOoks", null, null));
+    assertTrue(browseMatches(title, "seller", null, null).isEmpty());
+    assertTrue(browseMatches(seller, "books", null, null).isEmpty());
+    assertEquals(2, browseMatches(seller, "seller", null, null).size());
+    assertEquals(2, browseMatches(all, "seller", null, null).size());
   }
 
   long request(long listing, MarketplaceService.Session session) {
@@ -157,6 +214,29 @@ class MarketplaceServiceTest {
     assertEquals("Buyer", service.profile(buyer).text("full_name"));
     service.updateProfile(buyer, PASS, "New Name", "Hall I", "", "", "", "", "");
     assertEquals("New Name", service.profile(buyer).text("full_name"));
+  }
+
+  @Test
+  void selfServiceProfileUpdatesOnlyRoleSpecificFields() {
+    service.updateProfile(buyer, PASS, "Updated Buyer", "Hall I", "Bio", "Atrium", "", "", "");
+    Row buyerProfile = service.profile(buyer);
+    assertEquals("Hall I", buyerProfile.text("residence"));
+    assertEquals("", buyerProfile.text("bio"));
+    assertEquals("", buyerProfile.text("location"));
+
+    service.updateProfile(seller, PASS, "Updated Seller", "Hall I", "Bio", "Atrium", "", "", "");
+    Row sellerProfile = service.profile(seller);
+    assertEquals("", sellerProfile.text("residence"));
+    assertEquals("Bio", sellerProfile.text("bio"));
+    assertEquals("Atrium", sellerProfile.text("location"));
+
+    service.updateProfile(
+        admin, "AdminDemo!2026", "Updated Admin", "Hall I", "Bio", "Atrium", "", "", "");
+    Row adminProfile = service.profile(admin);
+    assertEquals("Updated Admin", adminProfile.text("full_name"));
+    assertEquals("", adminProfile.text("residence"));
+    assertEquals("", adminProfile.text("bio"));
+    assertEquals("", adminProfile.text("location"));
   }
 
   @Test
@@ -515,12 +595,65 @@ class MarketplaceServiceTest {
     assertThrows(IllegalArgumentException.class, () -> service.report(buyer, id, false, ""));
     service.report(buyer, id, false, "Misleading description");
     long report = service.reports(admin).getFirst().number("id");
+    service.report(buyer2, id, false, "Related concern");
+    long second = service.reports(admin).getFirst().number("id");
     assertEquals("LIVE", service.detail(buyer, id, false).text("status"));
     service.resolveReport(admin, report, true, "Confirmed misleading");
     assertEquals("REMOVED", service.detail(admin, id, false).text("status"));
     assertThrows(
         IllegalArgumentException.class,
         () -> service.resolveReport(admin, report, false, "Changed mind"));
+    assertEquals("REMOVED", reportRecord(second).text("target_status"));
+    assertThrows(IllegalArgumentException.class,
+        () -> service.resolveReport(admin, second, true, "Duplicate takedown"));
+    service.resolveReport(admin, second, false, "The second allegation is unsupported");
+    assertEquals("DISMISSED", reportRecord(second).text("status"));
+    assertEquals("Confirmed misleading", service.detail(admin, id, false).text("reason"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void listingRemovalDisablesFurtherModerationWithoutResolvingItsReport(boolean deleted) {
+    long listing = listing("SELL");
+    service.report(buyer, listing, false, "The listing is misleading");
+    long reportId = service.reports(admin).getFirst().number("id");
+    assertEquals("LIVE", reportRecord(reportId).text("target_status"));
+    assertThrows(IllegalArgumentException.class, () -> service.decideReport(admin, reportId,
+        MarketplaceService.ReportDecision.REVIEW_ONLY, "Cannot take a shortcut"));
+
+    service.removeListing(admin, listing, "Removed from All listings", deleted);
+    Row pending = reportRecord(reportId);
+    assertEquals("PENDING", pending.text("status"));
+    assertEquals(deleted ? "DELETED" : "REMOVED", pending.text("target_status"));
+    Row originalRemoval = service.detail(admin, listing, false);
+    int versions = service.versions(admin, listing).size();
+    int sellerNotices = service.notifications(seller, false).size();
+    int reporterNotices = service.notifications(buyer, false).size();
+
+    assertThrows(IllegalArgumentException.class,
+        () -> service.resolveReport(admin, reportId, true, "Do not replace the removal reason"));
+    assertEquals("PENDING", reportRecord(reportId).text("status"));
+    assertEquals(reporterNotices, service.notifications(buyer, false).size());
+    service.decideReport(admin, reportId, MarketplaceService.ReportDecision.REVIEW_ONLY,
+        "Checked the evidence; the target was already removed");
+
+    Row reviewed = reportRecord(reportId);
+    assertEquals("REVIEWED", reviewed.text("status"));
+    assertEquals("Checked the evidence; the target was already removed", reviewed.text("resolution"));
+    assertEquals(service.profile(admin).number("id"), reviewed.number("handler_id"));
+    assertEquals(clock.seconds, reviewed.number("resolved_at"));
+    assertEquals(originalRemoval, service.detail(admin, listing, false));
+    assertEquals(versions, service.versions(admin, listing).size());
+    assertEquals(1, service.auditLog(admin).stream()
+        .filter(r -> r.is("action", "REMOVE_LISTING") && r.number("subject_id") == listing).count());
+    assertEquals(sellerNotices, service.notifications(seller, false).size());
+    assertEquals(reporterNotices + 1, service.notifications(buyer, false).size());
+    assertTrue(service.notifications(buyer, false).stream().anyMatch(n -> n.is("category", "REPORT_UPDATE")
+        && n.number("ref_id") == reportId && n.text("message").contains("already moderated")));
+  }
+
+  private Row reportRecord(long id) {
+    return service.reports(admin).stream().filter(row -> row.number("id") == id).findFirst().orElseThrow();
   }
 
   @Test

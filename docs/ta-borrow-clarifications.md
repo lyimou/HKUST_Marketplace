@@ -25,6 +25,12 @@ Expiry is checked by the session-independent maintenance task, at startup and wh
 
 Existing SQLite records do not need manual migration or a separate SQLite installation. Stored listing caps and accepted borrowing dates are retained. A later fully validated listing edit/submission must satisfy the mode in which it is performed; opening normal mode does not rewrite an earlier short test listing or accepted deal.
 
+## Follow-up: system return and overdue oversight (2026-11-21)
+
+The TA said, “I still prefer auto-return of item in system, and on seller side, you might have a option to confirm.” For Tasks 1.7 and 3.5, the project keeps the system return and tracks the seller's receipt separately. The due date is the final accepted end time. After that time, a borrowing deal is `OVERDUE` until the seller confirms receipt; it may already be `RETURNED` in the system. This refines Activity 1 UC-27's exclusion of returned deals: for overdue oversight, only a confirmed receipt clears the flag. The seller can also confirm an early buyer self-return. Neither confirmation nor an overdue flag changes the original deal dates or the automatic release of an eligible listing.
+
+To test both sides, follow the overdue check after step **10.16** of the [black-box plan](blackbox-test-plan-zh.md). See [the administrator's overdue filter](screenshots/admin-overdue-after-auto-return.png) and [the seller's confirmation button](screenshots/seller-confirm-borrow-receipt.png).
+
 ## How to check it manually
 
 Use the isolated test database and accounts in the [Chinese black-box plan](blackbox-test-plan-zh.md). Steps **04.02–04.03** check the seller maximum, **10.25** checks live duration conversion and invalid units, **10.07** checks the unchanged normal minimum, **10.08** distinguishes start-time validation, and **10.21–10.24** reuse L06 for pending/counter expiry, latest-counter timing and restart catch-up before the quota cases. These are test instructions, not a claim that the manual cases have already passed. The executed automated results belong in [the test report](test-results.md).

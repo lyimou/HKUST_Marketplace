@@ -120,13 +120,15 @@ My listings defaults to PENDING submissions first. The table still permits its u
 
 ### 3.2 Buyer browses and buys
 
-1. Sign in as BUYER and open **Marketplace**. Search by title/seller; filter by category (including secondary category), type, price, condition and meet-up location.
-2. **Quick preview** does not increase the view count. **Open details** increases it once per successful opening. Seller/admin previews do not increase it.
+1. Sign in as BUYER and open **Marketplace**. Choose **Title**, **Seller**, or both; filter by category (including secondary category), type, price, condition and meet-up location. Setting a minimum or maximum price shows sale listings only. Fixed filters remain available even when the current results are empty.
+2. **Quick preview** shows the listing photos and key information. **Open details** starts at the top and is where you can make an offer or request, chat, save the listing, and review other available actions. Only a buyer opening full details increases the view count.
 3. The detail view shows all photos, description, status, seller average rating, the admin-verified HKUST badge, report and favourite controls. It displays the title/cover once and omits empty optional labels; maximum lending duration appears only for LEND items.
 4. For a SELL listing, click **Make offer**, enter a price, and confirm the item, amount and meet-up location. The request appears in **My deals & requests**.
 5. The seller uses **Incoming requests** to accept, decline or counter. The seller can accept only the buyer's original PENDING request; a seller cannot accept their own counter.
 6. The buyer may accept the latest counter or **Withdraw / decline counter**. The system rechecks request revision, listing availability and quotas; stale counters cannot be accepted.
 7. After acceptance the listing becomes SOLD and an ACTIVE/BOUGHT deal is created. Other open requests are cancelled. The buyer clicks **Complete / self-return**, confirms receipt, then submits a 1–5 star review.
+
+On pages with tables, choose a displayed column beside the search box to search just that field. On the **Notification board**, choose **Read / view** to see the full message and its related context.
 
 Buyer/seller confirmations identify the item and other party rather than a request ID. Sale confirmations show the price, borrowing confirmations show dates/duration, and giveaways show free collection. Transaction tables show the other party instead of repeating the current account; administrator records still retain both parties.
 
@@ -150,6 +152,8 @@ An unaccepted LEND proposal in **PENDING** or **COUNTERED** is automatically cha
 If only the proposed start has passed but the end is still future, the request is not automatically rejected yet. Acceptance still fails because the start must remain future; a valid new counter, withdrawal or decline can resolve it before end-time expiry. An **already accepted** loan follows the automatic-return flow above, rather than proposal rejection.
 
 The background task runs every second and does not depend on the buyer being logged in. It also runs while the JavaFX window is on the login page. To keep expiry rejection, reminders and returns running after closing every window, start `start-worker.cmd`, which uses the same SQLite database. Running the UI and worker together does not duplicate expiry notifications, returns or reminders. If every process is stopped, no code can run during that period; the next start catches up from persisted dates. Authorized request reads and final decisions also recheck proposal expiry, so a stale open window cannot accept an expired proposal.
+
+The system return and the seller's receipt of the physical item are separate. When the item is back, the seller selects the returned borrowing deal under **Incoming requests & deals** and clicks **Confirm item received**. The system still records `RETURNED` automatically at the agreed deadline. **All deals** marks a borrowing deal `OVERDUE` in red after that deadline if the seller has not confirmed receipt, even when the system status is already `RETURNED`. This also applies if a buyer used self-return but the seller has not confirmed receipt by the deadline. Refresh the administrator table after confirmation; the highlight disappears, while the original due and return times remain unchanged. Existing SQLite files gain the optional receipt timestamp when opened; past confirmations are not inferred.
 
 ### 3.4 Giveaway claim
 
@@ -192,11 +196,15 @@ History includes deals-per-month and category charts plus badges for 1, 10 and 2
 
 Only the buyer of a COMPLETED or RETURNED deal may review, and each deal allows at most one review. A public anonymous review hides the buyer identity but remains traceable in the database and to administrators; other users see only the public projection. Hidden reviews do not count toward the public average. Each buyer may mark a review helpful once and cannot vote for their own review.
 
+On a listing's **Seller reviews** window, choose **Most recent** or **Most helpful**. A buyer can select **Mark helpful** directly on another buyer's review. After voting, that review shows **Marked helpful** and the count updates. A seller or administrator cannot vote.
+
+See [buyer review sorting and voting](docs/screenshots/buyer-review-vote-and-sort.png) and [the administrator's moderation confirmation](docs/screenshots/admin-review-hide-confirmation.png) for examples.
+
 Buyer/seller review tables omit raw hidden/anonymous flags. Anonymous is already shown as the author label; ordinary users do not need the moderation flag. The seller column/filter is also omitted when the page concerns only one selected seller.
 
-Sellers can choose and edit reply templates, reply to reviews or report a review. The reply notification goes to the real buyer even when the review is anonymous. Sellers cannot hide reviews themselves. An administrator hiding a review in **Seller ratings** must provide a reason. **Reports** lets an administrator inspect the target, record a resolution and uphold or dismiss the report.
+Sellers can choose and edit reply templates, reply to reviews or report a review. The reply notification goes to the real buyer even when the review is anonymous. Sellers cannot hide reviews themselves. In **Seller ratings**, the administrator selects one review, enters a reason, and checks its stars, listing, participants and text in the confirmation. After hiding, administrators retain the record for inspection, while the buyer's reviews window and the seller's feedback table update when refocused or refreshed. **Reports** lets an administrator inspect the target, record a resolution and uphold or dismiss the report.
 
-A report does not automatically remove a listing. Upholding a report applies the appropriate removal/hide action; dismissing it records the outcome. Resolving the same report twice is rejected.
+A report does not automatically remove a listing. In **Reports**, **Target status** shows the listing or review's current state separately from the report's decision status. If a listing is taken down or deleted elsewhere, or a review is already hidden, **Uphold & remove / hide target** is disabled. The administrator can still **Inspect target**, **Record as reviewed** with a written note, or **Dismiss report**. Recording a decision does not change the original moderation reason or send another removal notification. Refresh an open Reports page to see changes made elsewhere; the service also checks the target again at confirmation. Resolving the same report twice is rejected.
 
 The Report listing button and service reject removed/deleted or otherwise nonpublic targets, even if a buyer saved the item as a favourite before removal. Authorized historical details and chats remain readable. Public SOLD/GIVEN listings can still be reported from details, including details reopened from My deals. The specification does not define a reporting deadline, so the application does not add one.
 

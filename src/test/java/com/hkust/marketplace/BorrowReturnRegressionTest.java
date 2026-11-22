@@ -1,5 +1,6 @@
 package com.hkust.marketplace;
 
+import static com.hkust.marketplace.Database.execute;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Path;
@@ -130,13 +131,69 @@ class BorrowReturnRegressionTest {
 
     assertEquals("RETURNED", deal(loan).text("status"));
     assertEquals(clock.seconds, deal(loan).number("completed_at"));
+    assertEquals("", deal(loan).text("overdue"));
     assertEquals(0, deal(loan).number("reminded"));
     assertTrue(notifications(buyer, loan, "BORROW_REMINDER").isEmpty());
     assertEquals("LIVE", service.detail(admin, loan.listingId(), false).text("status"));
     clock.seconds = loan.due() + 120;
     service.runMaintenance();
     assertEquals(loan.due() - 15, deal(loan).number("completed_at"));
+    assertEquals("OVERDUE", deal(loan).text("overdue"));
     assertTrue(notifications(buyer, loan, "BORROW_REMINDER").isEmpty());
+  }
+
+  @Test
+  void automaticReturnStaysOverdueUntilTheOwningSellerConfirmsReceipt() {
+    Loan loan = createLoan();
+    service.register("other-return-seller", "Other Seller", PASSWORD, PASSWORD, "SELLER", "", "", "");
+    var other = service.login("other-return-seller", PASSWORD, "SELLER");
+    assertThrows(IllegalArgumentException.class, () -> service.confirmBorrowReturn(seller, loan.dealId()));
+    assertEquals("", deal(loan).text("overdue"));
+
+    clock.seconds = loan.due();
+    service.runMaintenance();
+    Row returned = service.deals(admin).getFirst();
+    assertEquals("RETURNED", returned.text("status"));
+    assertEquals("OVERDUE", returned.text("overdue"));
+    assertNull(returned.get("return_confirmed_at"));
+    assertEquals("LIVE", service.detail(admin, loan.listingId(), false).text("status"));
+    for (var denied : List.of(admin, buyer, other))
+      assertThrows(IllegalArgumentException.class, () -> service.confirmBorrowReturn(denied, loan.dealId()));
+
+    clock.seconds += 20;
+    service.confirmBorrowReturn(seller, loan.dealId());
+    long receipt = clock.seconds;
+    clock.seconds += 1;
+    service.confirmBorrowReturn(seller, loan.dealId());
+    service.runMaintenance();
+    try (MarketplaceService restarted = new MarketplaceService(temp.resolve("borrow-return.db"), clock, true)) {
+      Row confirmed = restarted.deals(admin).getFirst();
+      assertEquals(receipt, confirmed.number("return_confirmed_at"));
+      assertEquals(loan.due(), confirmed.number("completed_at"));
+      assertEquals("RETURNED", confirmed.text("status"));
+      assertEquals("", confirmed.text("overdue"));
+    }
+    assertSingleReturnEffects(loan);
+  }
+
+  @Test
+  void legacyDatabaseKeepsPriorReturnsWithoutInventingSellerReceipts() {
+    Loan loan = createLoan();
+    clock.seconds = loan.due();
+    service.runMaintenance();
+    var database = new Database(temp.resolve("borrow-return.db"));
+    database.transaction(c -> {
+      execute(c, "ALTER TABLE deals DROP COLUMN return_confirmed_at");
+      return null;
+    });
+    try (MarketplaceService migrated = new MarketplaceService(temp.resolve("borrow-return.db"), clock, true)) {
+      Row returned = migrated.deals(admin).getFirst();
+      assertEquals(loan.dealId(), returned.number("id"));
+      assertEquals(loan.due(), returned.number("completed_at"));
+      assertEquals("RETURNED", returned.text("status"));
+      assertEquals("OVERDUE", returned.text("overdue"));
+      assertNull(returned.get("return_confirmed_at"));
+    }
   }
 
   @Test

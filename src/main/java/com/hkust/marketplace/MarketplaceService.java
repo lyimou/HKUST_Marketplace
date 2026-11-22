@@ -40,6 +40,7 @@ public final class MarketplaceService implements AutoCloseable {
           "Jockey Club Hall",
           "Off-campus");
   public static final List<String> CONDITIONS = List.of("NEW", "LIKE_NEW", "USED", "FOR_PARTS");
+  public static final List<String> LISTING_TYPES = List.of("SELL", "LEND", "GIVEAWAY");
   private static final Gson JSON = new Gson();
   private final Database db;
   private final Clock clock;
@@ -395,13 +396,14 @@ public final class MarketplaceService implements AutoCloseable {
 
   /**
    * Re-authenticate and atomically save permitted profile fields or a new password.
+   * Fields outside the current account's role are left unchanged.
    *
    * @param s the active account session
    * @param current the current password required to authorize any profile change
    * @param fullName the nonblank updated full name
-   * @param residence the updated residence or hall
+   * @param residence the updated buyer residence or hall
    * @param bio the updated seller biography
-   * @param location the updated preferred meet-up locations
+   * @param location the updated seller preferred meet-up locations
    * @param avatar Base64 JPG/PNG contents, or an empty string to remove the picture
    * @param password the new password, or an empty string to retain the existing password
    * @param confirm the matching new-password confirmation
@@ -436,9 +438,9 @@ public final class MarketplaceService implements AutoCloseable {
               c,
               "UPDATE users SET full_name=?,residence=?,bio=?,location=?,avatar=? WHERE id=?",
               fullName.strip(),
-              residence,
+              u.is("role", "BUYER") ? residence : u.text("residence"),
               u.is("role", "SELLER") ? bio : u.text("bio"),
-              location,
+              u.is("role", "SELLER") ? location : u.text("location"),
               avatar,
               u.number("id"));
           if (!password.isEmpty()) {
@@ -561,7 +563,7 @@ public final class MarketplaceService implements AutoCloseable {
   }
 
   private void validateListing(ListingInput i, boolean full) {
-    require(List.of("SELL", "LEND", "GIVEAWAY").contains(i.type()), "Select listing type.");
+    require(LISTING_TYPES.contains(i.type()), "Select listing type.");
     require(
         i.title().length() <= 160 && i.description().length() <= 5000,
         "Title/description too long.");
@@ -625,15 +627,96 @@ public final class MarketplaceService implements AutoCloseable {
         now());
   }
 
+  /**
+   * Read listings visible to the signed-in role before applying screen filters.
+   *
+   * <pre>
+   * Args:
+   * - s: The active account session.
+   * - scope: The requested view, such as pending submissions, favourites or following.
+   *
+   * Returns:
+   * - Listing projections scoped to the role; sellers only see their own nondeleted records.
+   * </pre>
+   */
   public List<Row> listings(Session s, String scope) {
+    return listings(s, scope, null);
+  }
+
+  enum ListingSearchField {
+    TITLE_OR_SELLER,
+    TITLE,
+    SELLER
+  }
+
+  record BrowseFilters(
+      ListingSearchField field,
+      String term,
+      String category,
+      String type,
+      String condition,
+      String location,
+      Long minPrice,
+      Long maxPrice) {
+    BrowseFilters {
+      term = term.strip().toLowerCase(Locale.ROOT);
+      require(
+          (minPrice == null || minPrice >= 0)
+              && (maxPrice == null || maxPrice >= 0 && (minPrice == null || maxPrice >= minPrice)),
+          "Invalid price range.");
+    }
+
+    boolean matches(Row listing) {
+      String title = listing.text("title").toLowerCase(Locale.ROOT);
+      String seller =
+          (listing.text("seller") + " " + listing.text("seller_username")).toLowerCase(Locale.ROOT);
+      boolean searchMatches =
+          switch (field) {
+            case TITLE_OR_SELLER -> title.contains(term) || seller.contains(term);
+            case TITLE -> title.contains(term);
+            case SELLER -> seller.contains(term);
+          };
+      return searchMatches
+          && (category == null
+              || listing.is("category", category)
+              || listing.is("secondary_category", category))
+          && (type == null || listing.is("type", type))
+          && (condition == null || listing.is("item_condition", condition))
+          && (location == null || listing.is("location", location))
+          && ((minPrice == null && maxPrice == null)
+              || listing.is("type", "SELL")
+                  && (minPrice == null || listing.number("price_cents") >= minPrice)
+                  && (maxPrice == null || listing.number("price_cents") <= maxPrice));
+    }
+  }
+
+  /**
+   * Search the buyer's accessible listing scope and apply each selected filter.
+   *
+   * <pre>
+   * Args:
+   * - session: The authenticated buyer session.
+   * - scope: A listing feed, such as the marketplace, favourites or following.
+   * - filters: The selected fields and optional price bounds, in HKD cents.
+   *
+   * Returns:
+   * - Matching listings in feed order. Price bounds match only sale listings.
+   * </pre>
+   */
+  List<Row> browseListings(Session session, String scope, BrowseFilters filters) {
+    return listings(session, scope, Objects.requireNonNull(filters));
+  }
+
+  private List<Row> listings(Session s, String scope, BrowseFilters filters) {
     return db.transaction(
         c -> {
-          Row u = user(c, s);
+          Row u = filters == null ? user(c, s) : user(c, s, "BUYER");
           String sql =
               "SELECT l.*,u.full_name seller,u.username seller_username,u.status seller_status,u.verified,COALESCE((SELECT round(avg(score),2) FROM reviews WHERE seller_id=l.seller_id AND hidden=0),0) rating,(SELECT count(*) FROM requests WHERE listing_id=l.id) popularity FROM listings l JOIN users u ON u.id=l.seller_id";
           List<Row> all = query(c, sql + " ORDER BY popularity DESC,l.created_at DESC");
           List<Row> result = new ArrayList<>();
           for (Row l : all) {
+            if (filters != null && !filters.matches(l)) continue;
             boolean include;
             if (u.is("role", "ADMIN"))
               include = !scope.equals("pending") || l.is("status", "PENDING");
@@ -675,6 +758,19 @@ public final class MarketplaceService implements AutoCloseable {
         });
   }
 
+  /**
+   * Read an authorized listing and count an actual buyer detail visit.
+   *
+   * <pre>
+   * Args:
+   * - s: The active account session.
+   * - id: The listing to inspect.
+   * - opened: True for a full buyer detail visit; false for a preview or internal read.
+   *
+   * Returns:
+   * - The listing, including its current seller rating and view count.
+   * </pre>
+   */
   public Row detail(Session s, long id, boolean opened) {
     return db.transaction(
         c -> {
@@ -694,6 +790,18 @@ public final class MarketplaceService implements AutoCloseable {
         });
   }
 
+  /**
+   * Read the stored history of a listing for administrator inspection.
+   *
+   * <pre>
+   * Args:
+   * - s: The active administrator session.
+   * - id: The listing whose history is requested.
+   *
+   * Returns:
+   * - Version records from newest to oldest, including before and after values.
+   * </pre>
+   */
   public List<Row> versions(Session s, long id) {
     return db.transaction(
         c -> {
@@ -1265,6 +1373,18 @@ public final class MarketplaceService implements AutoCloseable {
       execute(c, "UPDATE listings SET status='LIVE',revision=revision+1 WHERE id=?", id);
   }
 
+  /**
+   * Read accepted and historical deals, including the current overdue flag for each loan.
+   *
+   * <pre>
+   * Args:
+   * - s: An administrator or a participant in the returned records.
+   *
+   * Returns:
+   * - Role-scoped deal records. A borrowing deal whose due time has passed can remain overdue
+   *   after the system return until the seller confirms receipt.
+   * </pre>
+   */
   public List<Row> deals(Session s) {
     return db.transaction(
         c -> {
@@ -1278,10 +1398,14 @@ public final class MarketplaceService implements AutoCloseable {
                           : u.is("role", "SELLER") ? "d.seller_id=?" : "d.buyer_id=?")
                       + " ORDER BY d.id DESC",
                   u.is("role", "ADMIN") ? new Object[] {} : new Object[] {u.number("id")});
+          long current = now();
           for (Row r : rows)
             r.put(
                 "overdue",
-                r.is("type", "BORROWED") && r.is("status", "ACTIVE") && r.number("end_at") <= now()
+                r.is("type", "BORROWED")
+                        && (r.is("status", "ACTIVE") || r.is("status", "RETURNED"))
+                        && r.get("return_confirmed_at") == null
+                        && r.number("end_at") <= current
                     ? "OVERDUE"
                     : "");
           return rows;
@@ -1307,6 +1431,35 @@ public final class MarketplaceService implements AutoCloseable {
           boolean expiredBorrow = d.is("type", "BORROWED") && d.number("end_at") <= now();
           if (expiredBorrow) remindBorrow(c, d);
           finish(c, d, expiredBorrow);
+          return null;
+        });
+  }
+
+  /**
+   * Record a seller's receipt of an item after the system has closed the borrowing deal.
+   *
+   * <pre>
+   * Args:
+   * - s: The authenticated seller who owns the loan.
+   * - dealId: The returned borrowing deal to confirm.
+   *
+   * Returns:
+   * - No value; repeated confirmations preserve the first receipt time and original due date.
+   * </pre>
+   */
+  public void confirmBorrowReturn(Session s, long dealId) {
+    db.transaction(
+        c -> {
+          Row seller = user(c, s, "SELLER");
+          Row deal = one(c, "SELECT * FROM deals WHERE id=? AND seller_id=?", dealId, seller.number("id"));
+          require(
+              deal.is("type", "BORROWED") && deal.is("status", "RETURNED"),
+              "Only a returned borrowing deal can be confirmed.");
+          execute(
+              c,
+              "UPDATE deals SET return_confirmed_at=? WHERE id=? AND return_confirmed_at IS NULL",
+              now(),
+              dealId);
           return null;
         });
   }
@@ -1569,6 +1722,20 @@ public final class MarketplaceService implements AutoCloseable {
     };
   }
 
+  /**
+   * Add or remove one association owned by the signed-in buyer.
+   *
+   * <pre>
+   * Args:
+   * - s: The active buyer session.
+   * - kind: favourite, follow or bookmark.
+   * - target: The listing ID, seller ID or category, according to kind.
+   * - save: True to add, false to remove.
+   *
+   * Returns:
+   * - No value; repeated saves or removals do not create duplicate associations.
+   * </pre>
+   */
   public void saveAssociation(Session s, String kind, String target, boolean save) {
     db.transaction(
         c -> {
@@ -1807,6 +1974,20 @@ public final class MarketplaceService implements AutoCloseable {
         });
   }
 
+  /**
+   * Read seller feedback ordered by recency or helpfulness.
+   *
+   * <pre>
+   * Args:
+   * - s: The active viewer session.
+   * - seller: A seller ID, or zero to include all sellers.
+   * - helpful: True to sort by helpful-vote count first; false to sort by date first.
+   *
+   * Returns:
+   * - Reviews with helpful counts and viewer vote state. Nonadministrators cannot see hidden
+   *   reviews or the original buyer and deal identity of anonymous reviews.
+   * </pre>
+   */
   public List<Row> reviews(Session s, long seller, boolean helpful) {
     return db.transaction(
         c -> {
@@ -1814,9 +1995,15 @@ public final class MarketplaceService implements AutoCloseable {
           List<Row> rows =
               query(
                   c,
-                  "SELECT r.*,b.username buyer,se.username seller,(SELECT count(*) FROM votes WHERE review_id=r.id) helpful FROM reviews r JOIN users b ON b.id=r.buyer_id JOIN users se ON se.id=r.seller_id WHERE (?=0 OR r.seller_id=?) AND (?=1 OR r.hidden=0) ORDER BY "
+                  "SELECT r.*,b.username buyer,se.username seller,"
+                      + "(SELECT count(*) FROM votes WHERE review_id=r.id) helpful,"
+                      + "r.buyer_id=? own_review,EXISTS(SELECT 1 FROM votes WHERE review_id=r.id AND user_id=?) voted_helpful "
+                      + "FROM reviews r JOIN users b ON b.id=r.buyer_id JOIN users se ON se.id=r.seller_id "
+                      + "WHERE (?=0 OR r.seller_id=?) AND (?=1 OR r.hidden=0) ORDER BY "
                       + (helpful ? "helpful DESC," : "")
-                      + "r.created_at DESC",
+                      + "r.created_at DESC,r.id DESC",
+                  u.number("id"),
+                  u.number("id"),
                   seller,
                   seller,
                   u.is("role", "ADMIN") ? 1 : 0);
@@ -1854,6 +2041,18 @@ public final class MarketplaceService implements AutoCloseable {
         });
   }
 
+  /**
+   * Record one helpful vote from a buyer on another buyer's visible review.
+   *
+   * <pre>
+   * Args:
+   * - s: The active buyer session.
+   * - id: The visible review to mark helpful.
+   *
+   * Returns:
+   * - No value; a repeated vote from the same buyer leaves the total unchanged.
+   * </pre>
+   */
   public void helpful(Session s, long id) {
     db.transaction(
         c -> {
@@ -1869,7 +2068,7 @@ public final class MarketplaceService implements AutoCloseable {
     db.transaction(
         c -> {
           Row u = user(c, s, "SELLER"),
-              r = one(c, "SELECT * FROM reviews WHERE id=? AND seller_id=?", id, u.number("id"));
+              r = one(c, "SELECT * FROM reviews WHERE id=? AND seller_id=? AND hidden=0", id, u.number("id"));
           execute(
               c,
               "UPDATE reviews SET reply=?,replied_at=? WHERE id=?",
@@ -1885,7 +2084,7 @@ public final class MarketplaceService implements AutoCloseable {
     db.transaction(
         c -> {
           Row u = user(c, s, "SELLER");
-          one(c, "SELECT id FROM reviews WHERE id=? AND seller_id=?", id, u.number("id"));
+          one(c, "SELECT id FROM reviews WHERE id=? AND seller_id=? AND hidden=0", id, u.number("id"));
           require(
               List.of("positive", "neutral", "negative").contains(value),
               "Invalid AI sentiment result.");
@@ -1894,16 +2093,36 @@ public final class MarketplaceService implements AutoCloseable {
         });
   }
 
+  /**
+   * Remove a review from public feedback while retaining it for administrator inspection.
+   *
+   * <pre>
+   * Args:
+   * - s: The active administrator session.
+   * - id: The exact visible review to hide.
+   * - reason: A required moderation reason, stored in the audit record.
+   *
+   * Returns:
+   * - No value; visibility and the audit entry are saved together. Hidden reviews no longer
+   *   contribute to the seller's public average.
+   * </pre>
+   */
   public void hideReview(Session s, long id, String reason) {
     db.transaction(
         c -> {
           Row u = user(c, s, "ADMIN");
-          text(reason, 1000, "Moderation reason");
-          one(c, "SELECT id FROM reviews WHERE id=?", id);
-          execute(c, "UPDATE reviews SET hidden=1 WHERE id=?", id);
-          audit(c, u.number("id"), "HIDE_REVIEW", id, reason);
+          require(
+              hideVisibleReview(c, u.number("id"), id, text(reason, 1000, "Moderation reason")),
+              "This review is already hidden or no longer exists.");
           return null;
         });
+  }
+
+  private boolean hideVisibleReview(Connection c, long administrator, long id, String reason)
+      throws Exception {
+    if (execute(c, "UPDATE reviews SET hidden=1 WHERE id=? AND hidden=0", id) == 0) return false;
+    audit(c, administrator, "HIDE_REVIEW", id, reason);
+    return true;
   }
 
   /**
@@ -1926,7 +2145,7 @@ public final class MarketplaceService implements AutoCloseable {
         c -> {
           Row u = user(c, s, rating ? "SELLER" : "BUYER");
           if (rating)
-            one(c, "SELECT id FROM reviews WHERE id=? AND seller_id=?", id, u.number("id"));
+            one(c, "SELECT id FROM reviews WHERE id=? AND seller_id=? AND hidden=0", id, u.number("id"));
           else {
             Row target = listing(c, id);
             accessible(c, u, target);
@@ -1953,43 +2172,106 @@ public final class MarketplaceService implements AutoCloseable {
         });
   }
 
+  private static final String REPORT_WITH_TARGET =
+      """
+      SELECT p.*, CASE
+        WHEN l.deleted_at IS NOT NULL THEN 'DELETED'
+        WHEN p.listing_id IS NOT NULL THEN l.status
+        WHEN r.hidden <> 0 THEN 'HIDDEN'
+        ELSE 'VISIBLE'
+      END AS target_status
+      FROM reports p
+      LEFT JOIN listings l ON l.id=p.listing_id
+      LEFT JOIN reviews r ON r.id=p.review_id
+      """;
+
+  enum ReportDecision {
+    UPHOLD,
+    REVIEW_ONLY,
+    DISMISS
+  }
+
+  /**
+   * Read moderation reports with the current state of each target, including historical targets.
+   *
+   * <pre>
+   * Args:
+   * - s: The active administrator session.
+   *
+   * Returns:
+   * - Report history and live target status, kept separate from each report's decision status.
+   * </pre>
+   */
   public List<Row> reports(Session s) {
     return db.transaction(
         c -> {
           user(c, s, "ADMIN");
-          return query(c, "SELECT * FROM reports ORDER BY created_at DESC");
+          return query(c, REPORT_WITH_TARGET + "ORDER BY p.created_at DESC,p.id DESC");
         });
   }
 
+  static boolean reportTargetAlreadyModerated(Row report) {
+    return switch (report.text("target_status")) {
+      case "REMOVED", "DELETED", "HIDDEN" -> true;
+      default -> false;
+    };
+  }
+
+  /** Resolve a pending report by moderating its eligible target or dismissing the report. */
   public void resolveReport(Session s, long id, boolean uphold, String note) {
+    decideReport(s, id, uphold ? ReportDecision.UPHOLD : ReportDecision.DISMISS, note);
+  }
+
+  /**
+   * Record a report decision after checking the target again under the database writer lock.
+   *
+   * <pre>
+   * Args:
+   * - s: The active administrator session.
+   * - id: The pending report to handle.
+   * - decision: Moderate an eligible target, record a review of an already moderated target,
+   *   or dismiss the report.
+   * - note: The written resolution supplied by the administrator.
+   *
+   * Returns:
+   * - No value; the decision, notifications and any first-time moderation commit together.
+   * </pre>
+   */
+  void decideReport(Session s, long id, ReportDecision decision, String note) {
     db.transaction(
         c -> {
-          Row u = user(c, s, "ADMIN"), r = one(c, "SELECT * FROM reports WHERE id=?", id);
-          require(r.is("status", "PENDING"), "Report already resolved.");
-          text(note, 1000, "Resolution note");
-          if (uphold) {
-            if (r.get("listing_id") != null)
-              remove(c, u.number("id"), listing(c, r.number("listing_id")), note, false);
-            else {
-              execute(c, "UPDATE reviews SET hidden=1 WHERE id=?", r.number("review_id"));
-              audit(c, u.number("id"), "HIDE_REVIEW", r.number("review_id"), note);
+          Row u = user(c, s, "ADMIN"), r = one(c, REPORT_WITH_TARGET + "WHERE p.id=?", id);
+          require(r.is("status", "PENDING"), "Report already resolved (" + r.text("status") + ").");
+          String resolution = text(note, 1000, "Resolution note");
+          boolean moderated = reportTargetAlreadyModerated(r);
+          switch (decision) {
+            case UPHOLD -> {
+              require(
+                  !moderated,
+                  "The target has already been removed or hidden. Record the report decision without changing it.");
+              if (r.get("listing_id") != null)
+                remove(c, u.number("id"), listing(c, r.number("listing_id")), resolution, false);
+              else hideVisibleReview(c, u.number("id"), r.number("review_id"), resolution);
             }
+            case REVIEW_ONLY ->
+                require(moderated, "Use Record as reviewed after the target has been removed or hidden.");
+            case DISMISS -> {}
           }
           execute(
               c,
               "UPDATE reports SET status=?,resolution=?,handler_id=?,resolved_at=? WHERE id=?",
-              uphold ? "REVIEWED" : "DISMISSED",
-              note,
+              decision == ReportDecision.DISMISS ? "DISMISSED" : "REVIEWED",
+              resolution,
               u.number("id"),
               now(),
               id);
-          notify(
-              c,
-              r.number("reporter_id"),
-              "REPORT_UPDATE",
-              (uphold ? "Your report has been reviewed: " : "Your report was dismissed: ") + note,
-              id,
-              false);
+          String message =
+              switch (decision) {
+                case UPHOLD -> "Your report has been reviewed: ";
+                case REVIEW_ONLY -> "Your report has been reviewed; the target was already moderated: ";
+                case DISMISS -> "Your report was dismissed: ";
+              };
+          notify(c, r.number("reporter_id"), "REPORT_UPDATE", message + resolution, id, false);
           return null;
         });
   }

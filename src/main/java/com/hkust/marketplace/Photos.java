@@ -6,6 +6,17 @@ import java.util.Base64;
 import javax.imageio.ImageIO;
 
 final class Photos {
+  /**
+   * Load and validate a photo selected for a listing or profile.
+   *
+   * <pre>
+   * Args:
+   * - path: The local JPG or PNG file, limited to 5 MiB and 25 megapixels.
+   *
+   * Returns:
+   * - The validated original image bytes encoded as Base64 for storage.
+   * </pre>
+   */
   static String load(Path path) throws IOException {
     String name = path.getFileName().toString().toLowerCase();
     if (!name.endsWith(".jpg") && !name.endsWith(".jpeg") && !name.endsWith(".png"))
