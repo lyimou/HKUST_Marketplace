@@ -70,6 +70,10 @@ class AdminReviewDetailTest {
   }
 
   private long review(String type) {
+    return review(type, 4, "Accurate description.", true);
+  }
+
+  private long review(String type, int score, String comment, boolean anonymous) {
     long item =
         service.saveListing(seller, 0, sellerId, input(type, "Context textbook", 9900), true, 0);
     service.moderate(admin, item, true, "", service.detail(admin, item, false).number("revision"));
@@ -82,7 +86,7 @@ class AdminReviewDetailTest {
     long deal = service.accept(seller, request, 1);
     if (type.equals("LEND")) clock.seconds += 11;
     service.complete(buyer, deal);
-    return service.review(buyer, deal, 4, "Accurate description.", true);
+    return service.review(buyer, deal, score, comment, anonymous);
   }
 
   @ParameterizedTest
@@ -113,7 +117,15 @@ class AdminReviewDetailTest {
   void contextSurvivesHiddenReviewAndSoftDeletedParticipants() {
     long id = review("SELL");
     service.reply(seller, id, "Thank you for your feedback.");
+    service.report(seller, id, true, "Please inspect this review");
+    long report = service.reports(admin).getFirst().number("id");
+    assertEquals("VISIBLE", service.reports(admin).getFirst().text("target_status"));
     service.hideReview(admin, id, "Moderated feedback.");
+    assertEquals("HIDDEN", service.reports(admin).getFirst().text("target_status"));
+    assertThrows(IllegalArgumentException.class,
+        () -> service.resolveReport(admin, report, true, "Do not hide a second time"));
+    service.decideReport(admin, report, MarketplaceService.ReportDecision.REVIEW_ONLY, "Already hidden");
+    assertEquals("REVIEWED", service.reports(admin).getFirst().text("status"));
     long buyerId = service.profile(buyer).number("id");
     service.accountStatus(admin, buyerId, "DELETED");
     service.accountStatus(admin, sellerId, "DELETED");
@@ -154,5 +166,46 @@ class AdminReviewDetailTest {
     assertThrows(IllegalArgumentException.class, () -> service.adminReviewDetail(admin, 999999));
     service.logout(admin);
     assertThrows(IllegalArgumentException.class, () -> service.adminReviewDetail(admin, id));
+  }
+
+  @Test
+  void recentAndHelpfulSortDifferAndVotesAreSpecificToTheSignedInBuyer() {
+    long older = review("SELL", 5, "Older review", true);
+    long newer = review("GIVEAWAY", 3, "Newer review", false);
+    assertEquals(List.of(newer, older), service.reviews(other, sellerId, false).stream()
+        .map(row -> row.number("id")).toList());
+    service.helpful(other, older);
+    service.helpful(other, older);
+    List<Row> helpful = service.reviews(other, sellerId, true);
+    assertEquals(List.of(older, newer), helpful.stream().map(row -> row.number("id")).toList());
+    assertEquals(1, helpful.getFirst().number("helpful"));
+    assertEquals(1, helpful.getFirst().number("voted_helpful"));
+    assertEquals(0, helpful.getFirst().number("own_review"));
+    Row writtenByBuyer = service.reviews(buyer, sellerId, true).getFirst();
+    assertEquals(0, writtenByBuyer.number("voted_helpful"));
+    assertEquals(1, writtenByBuyer.number("own_review"));
+    assertEquals("Anonymous", writtenByBuyer.text("buyer"));
+    assertFalse(writtenByBuyer.containsKey("buyer_id"));
+    assertThrows(IllegalArgumentException.class, () -> service.helpful(buyer, older));
+  }
+
+  @Test
+  void directModerationRemovesOnlyTheSelectedReviewAndUpdatesThePublicAverage() {
+    long retained = review("SELL", 5, "Keep this review", true);
+    long hidden = review("GIVEAWAY", 3, "Hide this review", false);
+    long item = service.adminReviewDetail(admin, retained).number("listing_id");
+
+    assertEquals("4.0", service.detail(buyer, item, false).text("rating"));
+    assertThrows(IllegalArgumentException.class, () -> service.hideReview(admin, hidden, " "));
+    service.hideReview(admin, hidden, "Inappropriate content");
+    assertThrows(IllegalArgumentException.class, () -> service.hideReview(admin, hidden, "Already done"));
+    assertEquals(1, service.adminReviewDetail(admin, hidden).number("hidden"));
+    assertEquals(0, service.adminReviewDetail(admin, retained).number("hidden"));
+    for (var viewer : List.of(seller, other))
+      assertEquals(List.of(retained), service.reviews(viewer, sellerId, false).stream()
+          .map(row -> row.number("id")).toList());
+    assertEquals("5.0", service.detail(buyer, item, false).text("rating"));
+    assertThrows(IllegalArgumentException.class, () -> service.reply(seller, hidden, "Stale reply"));
+    assertThrows(IllegalArgumentException.class, () -> service.helpful(other, hidden));
   }
 }

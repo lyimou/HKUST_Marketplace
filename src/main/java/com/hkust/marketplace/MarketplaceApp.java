@@ -14,6 +14,7 @@ import java.util.function.*;
 import javafx.animation.*;
 import javafx.application.*;
 import javafx.beans.property.SimpleObjectProperty;
+import javafx.beans.value.ChangeListener;
 import javafx.collections.*;
 import javafx.css.PseudoClass;
 import javafx.geometry.*;
@@ -37,8 +38,11 @@ public final class MarketplaceApp extends Application {
   private Timeline badgeTimer;
   private final Map<String, Button> navigation = new LinkedHashMap<>();
   private static final PseudoClass CURRENT_PAGE = PseudoClass.getPseudoClass("current-page");
+  private static final PseudoClass OVERDUE_ROW = PseudoClass.getPseudoClass("overdue");
+  private static final PseudoClass URGENT_ROW = PseudoClass.getPseudoClass("urgent");
   private static final String MULTI_SELECT_HELP =
       "Select multiple rows: hold Ctrl and click. Use Shift to select a continuous range.";
+  private static final String MOST_RECENT = "Most recent", MOST_HELPFUL = "Most helpful";
   private Supplier<AiClient> aiClients = AiClient::new;
   private static final ZoneId ZONE = ZoneId.of("Asia/Hong_Kong");
   private static final DateTimeFormatter DATE =
@@ -467,6 +471,8 @@ public final class MarketplaceApp extends Application {
       return r.number(col) == 1 ? "Yes" : "No";
     if (col.equals("category") && r.containsKey("display_message")) return humanLabel(r.text(col));
     if (col.equals("message") && r.containsKey("display_message")) return r.text("display_message");
+    if (col.equals("return_confirmed_at") && r.get(col) == null)
+      return r.is("type", "BORROWED") && r.is("status", "RETURNED") ? "Awaiting seller" : "";
     if (col.endsWith("_at") || col.equals("last_login")) return date(r.get(col));
     if (col.equals("price_cents"))
       return !r.text("type").isBlank() && !Set.of("SELL", "BOUGHT").contains(r.text("type"))
@@ -541,6 +547,7 @@ public final class MarketplaceApp extends Application {
       case "submitted_at" -> "Submitted";
       case "accepted_at" -> "Accepted";
       case "completed_at" -> "Completed";
+      case "return_confirmed_at" -> "Seller receipt confirmed";
       default -> humanLabel(name);
     };
   }
@@ -595,6 +602,21 @@ public final class MarketplaceApp extends Application {
     }
     popup.show();
     if (startAtTop) scroll.setVvalue(scroll.getVmin());
+  }
+
+  private void refreshWhenFocused(Node view, Runnable refresh) {
+    Scene scene = view.getScene();
+    if (scene == null || scene.getWindow() == null) return;
+    Window window = scene.getWindow();
+    MarketplaceService.Session openedSession = session;
+    ChangeListener<Boolean> listener =
+        (property, wasFocused, focused) -> {
+          if (focused && Objects.equals(openedSession, session)) run(refresh);
+        };
+    window.focusedProperty().addListener(listener);
+    view.sceneProperty().addListener((property, previous, current) -> {
+      if (current == null) window.focusedProperty().removeListener(listener);
+    });
   }
 
   private void login() {
@@ -893,18 +915,16 @@ public final class MarketplaceApp extends Application {
       search.textProperty().addListener((o, a, b) -> apply());
       from.valueProperty().addListener((o, a, b) -> apply());
       to.valueProperty().addListener((o, a, b) -> apply());
+      boolean showOverdue = Arrays.asList(columns).contains("overdue");
       table.setRowFactory(
           t ->
               new TableRow<>() {
                 @Override
                 protected void updateItem(Row row, boolean empty) {
                   super.updateItem(row, empty);
-                  setStyle(
-                      !empty && row != null && row.is("overdue", "OVERDUE")
-                          ? "-fx-background-color:#ffd5d5"
-                          : !empty && row != null && row.number("urgent") == 1
-                              ? "-fx-background-color:#fff1ce"
-                              : "");
+                  boolean filled = !empty && row != null;
+                  pseudoClassStateChanged(OVERDUE_ROW, filled && showOverdue && row.is("overdue", "OVERDUE"));
+                  pseudoClassStateChanged(URGENT_ROW, filled && row.number("urgent") == 1);
                 }
               });
       reload();
@@ -945,6 +965,15 @@ public final class MarketplaceApp extends Application {
       all = source.get();
       options();
       apply();
+    }
+
+    void reloadIfChanged() {
+      List<Row> refreshed = source.get();
+      if (!all.equals(refreshed)) {
+        all = refreshed;
+        options();
+        apply();
+      }
     }
 
     void apply() {
@@ -1009,6 +1038,12 @@ public final class MarketplaceApp extends Application {
       if (r.isEmpty())
         throw new IllegalArgumentException("Select one or more rows (Ctrl / Shift).");
       return r;
+    }
+
+    Row singleSelected() {
+      List<Row> selected = table.getSelectionModel().getSelectedItems();
+      if (selected.size() != 1) throw new IllegalArgumentException("Select exactly one row.");
+      return selected.getFirst();
     }
   }
 
@@ -1837,23 +1872,57 @@ public final class MarketplaceApp extends Application {
    * </pre>
    */
   private void sellerReviewsPopup(long seller) {
-    CheckBox helpful = new CheckBox("Sort most helpful first");
+    MarketplaceService.Session viewer = session;
+    boolean buyer = me.is("role", "BUYER");
+    ComboBox<String> sort = reviewSortOptions();
+    Label average = label("");
     VBox entries = box();
     Runnable refresh =
-        () -> {
-          entries.getChildren().clear();
-          for (Row review : service.reviews(session, seller, helpful.isSelected())) {
-            if (review.number("hidden") != 0) continue;
-            VBox card = box(label(publicReviewText(review)));
-            card.getStyleClass().add("card");
-            entries.getChildren().add(card);
+        new Runnable() {
+          private List<Row> displayed;
+
+          @Override
+          public void run() {
+            List<Row> latest = service.reviews(viewer, seller, MOST_HELPFUL.equals(sort.getValue()))
+                .stream().filter(review -> review.number("hidden") == 0).toList();
+            if (latest.equals(displayed)) return;
+            displayed = latest;
+            OptionalDouble score = latest.stream().mapToLong(review -> review.number("score")).average();
+            average.setText(score.isPresent()
+                ? String.format(Locale.ROOT, "Average rating: %.2f / 5", score.getAsDouble())
+                : "No ratings yet");
+            entries.getChildren().clear();
+            for (Row review : latest) {
+              VBox card = box(label(publicReviewText(review)));
+              card.getStyleClass().add("card");
+              if (buyer) {
+                boolean voted = review.number("voted_helpful") == 1;
+                Button vote = button(voted ? "Marked helpful" : "Mark helpful", () -> {
+                  requireCurrentSession(viewer);
+                  service.helpful(viewer, review.number("id"));
+                  run();
+                });
+                boolean own = review.number("own_review") == 1;
+                vote.setDisable(voted || own);
+                if (own) vote.setAccessibleHelp("You cannot vote for your own review.");
+                card.getChildren().add(vote);
+              }
+              entries.getChildren().add(card);
+            }
+            if (latest.isEmpty()) entries.getChildren().add(label("No public reviews yet."));
           }
-          if (entries.getChildren().isEmpty())
-            entries.getChildren().add(label("No public reviews yet."));
         };
-    helpful.setOnAction(event -> run(refresh));
+    sort.setOnAction(event -> run(refresh));
     refresh.run();
-    popup("Seller reviews", box(heading("Seller reviews"), helpful, entries));
+    popup("Seller reviews", box(heading("Seller reviews"), average,
+        flow(named("Sort reviews by", sort), button("Refresh reviews", refresh)), entries), true);
+    refreshWhenFocused(entries, refresh);
+  }
+
+  private ComboBox<String> reviewSortOptions() {
+    ComboBox<String> sort = combo(List.of(MOST_RECENT, MOST_HELPFUL), MOST_RECENT);
+    sort.setAccessibleText("Sort reviews by");
+    return sort;
   }
 
   /**
@@ -2573,6 +2642,7 @@ public final class MarketplaceApp extends Application {
   }
 
   private void deals(boolean history) {
+    boolean seller = me.is("role", "SELLER"), administrator = me.is("role", "ADMIN");
     page(
         history
             ? "Deal history & insights"
@@ -2665,8 +2735,8 @@ public final class MarketplaceApp extends Application {
                 "price_cents",
                 "start_at",
                 "end_at",
-                "completed_at",
-                "overdue"));
+                "completed_at"));
+    if (seller || administrator) dealColumns.addAll(List.of("overdue", "return_confirmed_at"));
     if (!me.is("role", "ADMIN")) dealColumns.remove(me.is("role", "BUYER") ? "buyer" : "seller");
     Grid g =
         new Grid(
@@ -2681,12 +2751,13 @@ public final class MarketplaceApp extends Application {
     g.filter("status", history ? List.of("COMPLETED", "RETURNED") : List.of("ACTIVE", "COMPLETED", "RETURNED"));
     g.filter("category", MarketplaceService.CATEGORIES);
     g.filter("type", "BOUGHT", "BORROWED", "RECEIVED");
-    if (!history) g.filter("overdue", "OVERDUE");
+    if (seller || administrator) g.filter("overdue", "OVERDUE");
     if (me.is("role", "ADMIN")) g.filter("seller", adminSellerChoices("username"));
     else if (me.is("role", "BUYER")) g.filter("seller");
-    content
-        .getChildren()
-        .addAll(heading(history ? "Completed / returned history" : "Accepted deals"), g.node);
+    content.getChildren().add(heading(history ? "Completed / returned history" : "Accepted deals"));
+    if (seller || administrator)
+      content.getChildren().add(label("Overdue: the due date has passed and the seller has not confirmed receipt."));
+    content.getChildren().add(g.node);
     FlowPane actions =
         flow(
             button(
@@ -2725,6 +2796,30 @@ public final class MarketplaceApp extends Application {
                     }
                   }),
               button("Rate seller", () -> rating(g.selected())));
+    if (seller) {
+      Button acknowledge =
+          button(
+              "Confirm item received",
+              () -> {
+                Row deal = g.singleSelected();
+                MarketplaceService.Session captured = session;
+                if (confirm("Confirm that you received the borrowed item?\n"
+                    + deal.text("title") + "\nBorrower: " + deal.text("buyer")
+                    + "\nDue: " + date(deal.get("end_at")))) {
+                  requireCurrentSession(captured);
+                  service.confirmBorrowReturn(captured, deal.number("id"));
+                  g.reload();
+                }
+              });
+      var selection = g.table.getSelectionModel().getSelectedItems();
+      acknowledge.setDisable(true);
+      selection.addListener((ListChangeListener<Row>) change -> {
+        Row row = selection.size() == 1 ? selection.getFirst() : null;
+        acknowledge.setDisable(row == null || !row.is("type", "BORROWED")
+            || !row.is("status", "RETURNED") || row.get("return_confirmed_at") != null);
+      });
+      actions.getChildren().add(acknowledge);
+    }
     content.getChildren().add(actions);
     export(
         g,
@@ -3102,7 +3197,7 @@ public final class MarketplaceApp extends Application {
 
   private void reviews(long seller) {
     page(seller == 0 ? "Seller ratings" : "Seller reviews & feedback");
-    CheckBox helpful = new CheckBox("Sort most helpful first");
+    ComboBox<String> sort = reviewSortOptions();
     List<String> reviewColumns =
         new ArrayList<>(
             List.of(
@@ -3121,18 +3216,21 @@ public final class MarketplaceApp extends Application {
     if (seller != 0 && !me.is("role", "ADMIN")) reviewColumns.remove("seller");
     Grid g =
         new Grid(
-            () -> service.reviews(session, seller, helpful.isSelected()),
+            () -> service.reviews(session, seller, MOST_HELPFUL.equals(sort.getValue())),
             "created_at",
             reviewColumns.toArray(String[]::new));
     g.filter("score", "1", "2", "3", "4", "5");
     if (seller == 0 && me.is("role", "ADMIN")) g.filter("seller", adminSellerChoices("username"));
     else if (seller == 0 || me.is("role", "ADMIN")) g.filter("seller");
     g.filter("sentiment", "positive", "neutral", "negative", "Unavailable");
-    helpful.setOnAction(e -> run(g::reload));
+    sort.setOnAction(e -> run(() -> {
+      g.table.getSortOrder().clear();
+      g.reload();
+    }));
     content
         .getChildren()
         .addAll(
-            helpful,
+            named("Sort reviews by", sort),
             g.node,
             button(
                 "Read full review",
@@ -3140,13 +3238,17 @@ public final class MarketplaceApp extends Application {
                   Row r = g.selected();
                   if (me.is("role", "ADMIN"))
                     info(adminReviewText(service.adminReviewDetail(session, r.number("id"))));
-                  else
-                    info(
-                        r.text("score")
-                            + " stars\n"
-                            + r.text("comment")
-                            + (r.text("reply").isBlank() ? "" : "\nReply: " + r.text("reply")));
+                  else {
+                    Optional<Row> current = service.reviews(session, seller, false).stream()
+                        .filter(row -> row.number("id") == r.number("id")).findFirst();
+                    if (current.isEmpty()) {
+                      g.reload();
+                      throw new IllegalArgumentException("This review is no longer public.");
+                    }
+                    info(publicReviewText(current.get()));
+                  }
                 }));
+    if (!me.is("role", "ADMIN")) refreshWhenFocused(g.node, g::reloadIfChanged);
     if (me.is("role", "BUYER"))
       content
           .getChildren()
@@ -3236,21 +3338,41 @@ public final class MarketplaceApp extends Application {
                             pie("AI sentiment (Unavailable until analyzed)", sentiments)));
                   }));
     }
-    if (me.is("role", "ADMIN"))
-      content
-          .getChildren()
-          .add(
-              button(
-                  "Hide selected review",
-                  () ->
-                      prompt("Moderation reason", "")
-                          .ifPresent(
-                              reason -> {
-                                if (confirm("Hide this review from public ratings?")) {
-                                  service.hideReview(session, g.selected().number("id"), reason);
-                                  g.reload();
-                                }
-                              })));
+    if (me.is("role", "ADMIN")) {
+      g.table.itemsProperty().addListener((property, previous, current) ->
+          g.table.getSelectionModel().clearSelection());
+      content.getChildren().add(button("Hide selected review", () -> hideSelectedReview(g)));
+    }
+  }
+
+  /**
+   * Confirm the exact selected review before changing visibility across the marketplace.
+   *
+   * <pre>
+   * Args:
+   * - grid: The filtered administrator ratings table.
+   *
+   * Returns:
+   * - No value; only the review shown in the final confirmation can be hidden.
+   * </pre>
+   */
+  private void hideSelectedReview(Grid grid) {
+    long id = grid.singleSelected().number("id");
+    MarketplaceService.Session captured = session;
+    Row review = service.adminReviewDetail(captured, id);
+    if (review.number("hidden") == 1) throw new IllegalArgumentException("This review is already hidden.");
+    prompt("Moderation reason", "").ifPresent(reason -> {
+      if (reason.isBlank()) throw new IllegalArgumentException("A moderation reason is required.");
+      String question = "Hide this review from public ratings?\n"
+          + review.text("score") + " stars · " + review.text("listing_title") + "\n"
+          + "Seller: " + review.text("seller") + " · Buyer: " + review.text("buyer") + "\n\n"
+          + review.text("comment");
+      if (confirm(question)) {
+        requireCurrentSession(captured);
+        service.hideReview(captured, id, reason);
+        grid.reload();
+      }
+    });
   }
 
   /**
@@ -3622,42 +3744,62 @@ public final class MarketplaceApp extends Application {
             "review_id",
             "reason",
             "status",
+            "target_status",
             "resolution",
             "handler_id",
             "created_at");
     g.filter("status", "PENDING", "REVIEWED", "DISMISSED");
-    content
-        .getChildren()
-        .addAll(
-            g.node,
-            flow(
-                button(
-                    "Inspect target",
-                    () -> {
-                      Row r = g.selected();
-                      if (r.get("listing_id") != null) detail(r.number("listing_id"), false);
-                      else {
-                        info(
-                            adminReviewText(
-                                service.adminReviewDetail(session, r.number("review_id"))));
-                      }
-                    }),
-                button("Uphold & remove / hide target", () -> resolve(g, true)),
-                button("Dismiss report", () -> resolve(g, false))));
+    Button inspect =
+        button(
+            "Inspect target",
+            () -> {
+              Row r = g.singleSelected();
+              if (r.get("listing_id") != null) detail(r.number("listing_id"), false);
+              else info(adminReviewText(service.adminReviewDetail(session, r.number("review_id"))));
+            });
+    Button uphold = button("Uphold & remove / hide target",
+        () -> resolve(g, MarketplaceService.ReportDecision.UPHOLD));
+    Button reviewed = button("Record as reviewed",
+        () -> resolve(g, MarketplaceService.ReportDecision.REVIEW_ONLY));
+    Button dismiss = button("Dismiss report",
+        () -> resolve(g, MarketplaceService.ReportDecision.DISMISS));
+    var selection = g.table.getSelectionModel().getSelectedItems();
+    Runnable updateButtons = () -> {
+      Row report = selection.size() == 1 ? selection.getFirst() : null;
+      boolean pending = report != null && report.is("status", "PENDING");
+      boolean moderated = pending && MarketplaceService.reportTargetAlreadyModerated(report);
+      inspect.setDisable(report == null);
+      uphold.setDisable(!pending || moderated);
+      reviewed.setDisable(!moderated);
+      dismiss.setDisable(!pending);
+    };
+    selection.addListener((ListChangeListener<Row>) change -> updateButtons.run());
+    g.table.itemsProperty().addListener((property, previous, current) ->
+        g.table.getSelectionModel().clearSelection());
+    updateButtons.run();
+    content.getChildren().addAll(g.node, flow(inspect, uphold, reviewed, dismiss),
+        label("For an already removed or hidden target, record a decision without changing the target again."));
+    refreshWhenFocused(g.node, g::reloadIfChanged);
   }
 
-  private void resolve(Grid grid, boolean uphold) {
-    Row r = grid.selected();
+  private void resolve(Grid grid, MarketplaceService.ReportDecision decision) {
+    long id = grid.singleSelected().number("id");
+    MarketplaceService.Session captured = session;
+    String question = switch (decision) {
+      case UPHOLD -> "Uphold report #%d and take down its listing or hide its review?";
+      case REVIEW_ONLY -> "Record report #%d as reviewed without changing its target?";
+      case DISMISS -> "Dismiss report #%d?";
+    };
     prompt("Written resolution note", "")
         .ifPresent(
             note -> {
-              if (confirm(
-                  (uphold ? "Uphold and take down listing / hide review" : "Dismiss report")
-                      + " #"
-                      + r.number("id")
-                      + "?")) {
-                service.resolveReport(session, r.number("id"), uphold, note);
-                grid.reload();
+              if (confirm(question.formatted(id))) {
+                requireCurrentSession(captured);
+                try {
+                  service.decideReport(captured, id, decision, note);
+                } finally {
+                  grid.reload();
+                }
               }
             });
   }

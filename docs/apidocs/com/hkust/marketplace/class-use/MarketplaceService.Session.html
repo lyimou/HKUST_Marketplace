@@ -116,19 +116,32 @@ loadScripts(document, 'script');</script>
 <div class="col-first even-row-color"><code><a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="../Row.html" title="class in com.hkust.marketplace">Row</a>&gt;</code></div>
 <div class="col-second even-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#auditLog(com.hkust.marketplace.MarketplaceService.Session)" class="member-name-link">auditLog</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s)</code></div>
 <div class="col-last even-row-color">&nbsp;</div>
-<div class="col-first odd-row-color"><code>private <a href="../Row.html" title="class in com.hkust.marketplace">Row</a></code></div>
-<div class="col-second odd-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#chatMember(java.sql.Connection,com.hkust.marketplace.MarketplaceService.Session,long)" class="member-name-link">chatMember</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/Connection.html" title="class or interface in java.sql" class="external-link">Connection</a>&nbsp;c,
+<div class="col-first odd-row-color"><code>(package private) <a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="../Row.html" title="class in com.hkust.marketplace">Row</a>&gt;</code></div>
+<div class="col-second odd-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#browseListings(com.hkust.marketplace.MarketplaceService.Session,java.lang.String,com.hkust.marketplace.MarketplaceService.BrowseFilters)" class="member-name-link">browseListings</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;session,
+ <a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;scope,
+ <a href="../MarketplaceService.BrowseFilters.html" title="class in com.hkust.marketplace">MarketplaceService.BrowseFilters</a>&nbsp;filters)</code></div>
+<div class="col-last odd-row-color">
+<div class="block">Search the buyer's accessible listing scope and apply each selected filter.</div>
+</div>
+<div class="col-first even-row-color"><code>private <a href="../Row.html" title="class in com.hkust.marketplace">Row</a></code></div>
+<div class="col-second even-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#chatMember(java.sql.Connection,com.hkust.marketplace.MarketplaceService.Session,long)" class="member-name-link">chatMember</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/Connection.html" title="class or interface in java.sql" class="external-link">Connection</a>&nbsp;c,
  <a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s,
  long&nbsp;id)</code></div>
-<div class="col-last odd-row-color">&nbsp;</div>
-<div class="col-first even-row-color"><code><a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="../Row.html" title="class in com.hkust.marketplace">Row</a>&gt;</code></div>
-<div class="col-second even-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#chats(com.hkust.marketplace.MarketplaceService.Session)" class="member-name-link">chats</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s)</code></div>
 <div class="col-last even-row-color">&nbsp;</div>
-<div class="col-first odd-row-color"><code>void</code></div>
-<div class="col-second odd-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#complete(com.hkust.marketplace.MarketplaceService.Session,long)" class="member-name-link">complete</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s,
+<div class="col-first odd-row-color"><code><a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="../Row.html" title="class in com.hkust.marketplace">Row</a>&gt;</code></div>
+<div class="col-second odd-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#chats(com.hkust.marketplace.MarketplaceService.Session)" class="member-name-link">chats</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s)</code></div>
+<div class="col-last odd-row-color">&nbsp;</div>
+<div class="col-first even-row-color"><code>void</code></div>
+<div class="col-second even-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#complete(com.hkust.marketplace.MarketplaceService.Session,long)" class="member-name-link">complete</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s,
  long&nbsp;id)</code></div>
-<div class="col-last odd-row-color">
+<div class="col-last even-row-color">
 <div class="block">Complete an owned deal or return a borrowed item exactly once.</div>
+</div>
+<div class="col-first odd-row-color"><code>void</code></div>
+<div class="col-second odd-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#confirmBorrowReturn(com.hkust.marketplace.MarketplaceService.Session,long)" class="member-name-link">confirmBorrowReturn</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s,
+ long&nbsp;dealId)</code></div>
+<div class="col-last odd-row-color">
+<div class="block">Record a seller's receipt of an item after the system has closed the borrowing deal.</div>
 </div>
 <div class="col-first even-row-color"><code>private javafx.scene.layout.VBox</code></div>
 <div class="col-second even-row-color"><span class="type-name-label">MarketplaceApp.</span><code><a href="../MarketplaceApp.html#conversationContent(com.hkust.marketplace.MarketplaceService.Session,java.lang.String,long,long,long)" class="member-name-link">conversationContent</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;captured,
@@ -147,50 +160,73 @@ loadScripts(document, 'script');</script>
 </div>
 <div class="col-first even-row-color"><code><a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="../Row.html" title="class in com.hkust.marketplace">Row</a>&gt;</code></div>
 <div class="col-second even-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#deals(com.hkust.marketplace.MarketplaceService.Session)" class="member-name-link">deals</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s)</code></div>
-<div class="col-last even-row-color">&nbsp;</div>
-<div class="col-first odd-row-color"><code>void</code></div>
-<div class="col-second odd-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#declineOrWithdraw(com.hkust.marketplace.MarketplaceService.Session,long,long)" class="member-name-link">declineOrWithdraw</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s,
+<div class="col-last even-row-color">
+<div class="block">Read accepted and historical deals, including the current overdue flag for each loan.</div>
+</div>
+<div class="col-first odd-row-color"><code>(package private) void</code></div>
+<div class="col-second odd-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#decideReport(com.hkust.marketplace.MarketplaceService.Session,long,com.hkust.marketplace.MarketplaceService.ReportDecision,java.lang.String)" class="member-name-link">decideReport</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s,
+ long&nbsp;id,
+ <a href="../MarketplaceService.ReportDecision.html" title="enum class in com.hkust.marketplace">MarketplaceService.ReportDecision</a>&nbsp;decision,
+ <a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;note)</code></div>
+<div class="col-last odd-row-color">
+<div class="block">Record a report decision after checking the target again under the database writer lock.</div>
+</div>
+<div class="col-first even-row-color"><code>void</code></div>
+<div class="col-second even-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#declineOrWithdraw(com.hkust.marketplace.MarketplaceService.Session,long,long)" class="member-name-link">declineOrWithdraw</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s,
  long&nbsp;id,
  long&nbsp;revision)</code></div>
-<div class="col-last odd-row-color">
+<div class="col-last even-row-color">
 <div class="block">Decline or withdraw an owned request while preserving automatic expiry as its final outcome.</div>
 </div>
-<div class="col-first even-row-color"><code><a href="../Row.html" title="class in com.hkust.marketplace">Row</a></code></div>
-<div class="col-second even-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#detail(com.hkust.marketplace.MarketplaceService.Session,long,boolean)" class="member-name-link">detail</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s,
+<div class="col-first odd-row-color"><code><a href="../Row.html" title="class in com.hkust.marketplace">Row</a></code></div>
+<div class="col-second odd-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#detail(com.hkust.marketplace.MarketplaceService.Session,long,boolean)" class="member-name-link">detail</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s,
  long&nbsp;id,
  boolean&nbsp;opened)</code></div>
-<div class="col-last even-row-color">&nbsp;</div>
-<div class="col-first odd-row-color"><code>void</code></div>
-<div class="col-second odd-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#editAccount(com.hkust.marketplace.MarketplaceService.Session,long,java.lang.String,boolean)" class="member-name-link">editAccount</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s,
+<div class="col-last odd-row-color">
+<div class="block">Read an authorized listing and count an actual buyer detail visit.</div>
+</div>
+<div class="col-first even-row-color"><code>void</code></div>
+<div class="col-second even-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#editAccount(com.hkust.marketplace.MarketplaceService.Session,long,java.lang.String,boolean)" class="member-name-link">editAccount</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s,
  long&nbsp;id,
  <a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name,
  boolean&nbsp;verified)</code></div>
-<div class="col-last odd-row-color">
+<div class="col-last even-row-color">
 <div class="block">Update an account name and seller identity badge while retaining existing optional fields.</div>
 </div>
-<div class="col-first even-row-color"><code>void</code></div>
-<div class="col-second even-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#editAccount(com.hkust.marketplace.MarketplaceService.Session,long,java.lang.String,java.lang.String,java.lang.String,java.lang.String,boolean)" class="member-name-link">editAccount</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s,
+<div class="col-first odd-row-color"><code>void</code></div>
+<div class="col-second odd-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#editAccount(com.hkust.marketplace.MarketplaceService.Session,long,java.lang.String,java.lang.String,java.lang.String,java.lang.String,boolean)" class="member-name-link">editAccount</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s,
  long&nbsp;id,
  <a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name,
  <a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;residence,
  <a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;bio,
  <a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;location,
  boolean&nbsp;verified)</code></div>
-<div class="col-last even-row-color">
+<div class="col-last odd-row-color">
 <div class="block">Atomically edit the role-specific profile fields available to account management.</div>
 </div>
-<div class="col-first odd-row-color"><code>void</code></div>
-<div class="col-second odd-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#helpful(com.hkust.marketplace.MarketplaceService.Session,long)" class="member-name-link">helpful</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s,
- long&nbsp;id)</code></div>
-<div class="col-last odd-row-color">&nbsp;</div>
 <div class="col-first even-row-color"><code>void</code></div>
-<div class="col-second even-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#hideReview(com.hkust.marketplace.MarketplaceService.Session,long,java.lang.String)" class="member-name-link">hideReview</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s,
+<div class="col-second even-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#helpful(com.hkust.marketplace.MarketplaceService.Session,long)" class="member-name-link">helpful</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s,
+ long&nbsp;id)</code></div>
+<div class="col-last even-row-color">
+<div class="block">Record one helpful vote from a buyer on another buyer's visible review.</div>
+</div>
+<div class="col-first odd-row-color"><code>void</code></div>
+<div class="col-second odd-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#hideReview(com.hkust.marketplace.MarketplaceService.Session,long,java.lang.String)" class="member-name-link">hideReview</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s,
  long&nbsp;id,
  <a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;reason)</code></div>
-<div class="col-last even-row-color">&nbsp;</div>
-<div class="col-first odd-row-color"><code><a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="../Row.html" title="class in com.hkust.marketplace">Row</a>&gt;</code></div>
-<div class="col-second odd-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#listings(com.hkust.marketplace.MarketplaceService.Session,java.lang.String)" class="member-name-link">listings</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s,
+<div class="col-last odd-row-color">
+<div class="block">Remove a review from public feedback while retaining it for administrator inspection.</div>
+</div>
+<div class="col-first even-row-color"><code><a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="../Row.html" title="class in com.hkust.marketplace">Row</a>&gt;</code></div>
+<div class="col-second even-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#listings(com.hkust.marketplace.MarketplaceService.Session,java.lang.String)" class="member-name-link">listings</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s,
  <a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;scope)</code></div>
+<div class="col-last even-row-color">
+<div class="block">Read listings visible to the signed-in role before applying screen filters.</div>
+</div>
+<div class="col-first odd-row-color"><code>private <a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="../Row.html" title="class in com.hkust.marketplace">Row</a>&gt;</code></div>
+<div class="col-second odd-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#listings(com.hkust.marketplace.MarketplaceService.Session,java.lang.String,com.hkust.marketplace.MarketplaceService.BrowseFilters)" class="member-name-link">listings</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s,
+ <a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;scope,
+ <a href="../MarketplaceService.BrowseFilters.html" title="class in com.hkust.marketplace">MarketplaceService.BrowseFilters</a>&nbsp;filters)</code></div>
 <div class="col-last odd-row-color">&nbsp;</div>
 <div class="col-first even-row-color"><code>void</code></div>
 <div class="col-second even-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#logout(com.hkust.marketplace.MarketplaceService.Session)" class="member-name-link">logout</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s)</code></div>
@@ -276,7 +312,9 @@ loadScripts(document, 'script');</script>
 </div>
 <div class="col-first odd-row-color"><code><a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="../Row.html" title="class in com.hkust.marketplace">Row</a>&gt;</code></div>
 <div class="col-second odd-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#reports(com.hkust.marketplace.MarketplaceService.Session)" class="member-name-link">reports</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s)</code></div>
-<div class="col-last odd-row-color">&nbsp;</div>
+<div class="col-last odd-row-color">
+<div class="block">Read moderation reports with the current state of each target, including historical targets.</div>
+</div>
 <div class="col-first even-row-color"><code><a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="../Row.html" title="class in com.hkust.marketplace">Row</a>&gt;</code></div>
 <div class="col-second even-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#requests(com.hkust.marketplace.MarketplaceService.Session)" class="member-name-link">requests</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s)</code></div>
 <div class="col-last even-row-color">
@@ -292,7 +330,9 @@ loadScripts(document, 'script');</script>
  long&nbsp;id,
  boolean&nbsp;uphold,
  <a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;note)</code></div>
-<div class="col-last even-row-color">&nbsp;</div>
+<div class="col-last even-row-color">
+<div class="block">Resolve a pending report by moderating its eligible target or dismissing the report.</div>
+</div>
 <div class="col-first odd-row-color"><code>long</code></div>
 <div class="col-second odd-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#review(com.hkust.marketplace.MarketplaceService.Session,long,int,java.lang.String,boolean)" class="member-name-link">review</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s,
  long&nbsp;deal,
@@ -306,13 +346,17 @@ loadScripts(document, 'script');</script>
 <div class="col-second even-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#reviews(com.hkust.marketplace.MarketplaceService.Session,long,boolean)" class="member-name-link">reviews</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s,
  long&nbsp;seller,
  boolean&nbsp;helpful)</code></div>
-<div class="col-last even-row-color">&nbsp;</div>
+<div class="col-last even-row-color">
+<div class="block">Read seller feedback ordered by recency or helpfulness.</div>
+</div>
 <div class="col-first odd-row-color"><code>void</code></div>
 <div class="col-second odd-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#saveAssociation(com.hkust.marketplace.MarketplaceService.Session,java.lang.String,java.lang.String,boolean)" class="member-name-link">saveAssociation</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s,
  <a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;kind,
  <a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;target,
  boolean&nbsp;save)</code></div>
-<div class="col-last odd-row-color">&nbsp;</div>
+<div class="col-last odd-row-color">
+<div class="block">Add or remove one association owned by the signed-in buyer.</div>
+</div>
 <div class="col-first even-row-color"><code>boolean</code></div>
 <div class="col-second even-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#saved(com.hkust.marketplace.MarketplaceService.Session,java.lang.String,java.lang.String)" class="member-name-link">saved</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s,
  <a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;kind,
@@ -385,7 +429,9 @@ loadScripts(document, 'script');</script>
 <div class="col-first odd-row-color"><code><a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="../Row.html" title="class in com.hkust.marketplace">Row</a>&gt;</code></div>
 <div class="col-second odd-row-color"><span class="type-name-label">MarketplaceService.</span><code><a href="../MarketplaceService.html#versions(com.hkust.marketplace.MarketplaceService.Session,long)" class="member-name-link">versions</a><wbr>(<a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a>&nbsp;s,
  long&nbsp;id)</code></div>
-<div class="col-last odd-row-color">&nbsp;</div>
+<div class="col-last odd-row-color">
+<div class="block">Read the stored history of a listing for administrator inspection.</div>
+</div>
 </div>
 <div class="caption"><span>Constructors in <a href="../package-summary.html">com.hkust.marketplace</a> with parameters of type <a href="../MarketplaceService.Session.html" title="class in com.hkust.marketplace">MarketplaceService.Session</a></span></div>
 <div class="summary-table three-column-summary">

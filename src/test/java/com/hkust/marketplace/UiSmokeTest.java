@@ -15,6 +15,7 @@ import java.util.function.Supplier;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
 import javafx.application.Platform;
+import javafx.event.Event;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.Parent;
@@ -23,8 +24,11 @@ import javafx.scene.control.*;
 import javafx.scene.control.Button;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.image.WritableImage;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
+import javafx.scene.paint.Color;
 import javafx.stage.*;
 import javafx.util.Duration;
 import javax.imageio.ImageIO;
@@ -260,6 +264,7 @@ class UiSmokeTest {
                                     .matches("(?s).*(?:Borrow|Deal|conversation|Report) #\\d+.*"));
                           }
                         }
+                        if (role.equals("SELLER")) verifyNotificationSelection(table, stage);
                         if (!table.getItems().isEmpty()) {
                           table.getSelectionModel().selectFirst();
                           Row selectedNotice = (Row) table.getSelectionModel().getSelectedItem();
@@ -521,7 +526,7 @@ class UiSmokeTest {
                   set(app, "me", service.profile(buyer));
                   call(app, "dashboard");
                   verifyBorrowAndRemovedReport(app, service, admin, seller, buyer, sellerId, dir);
-                  verifyExpiredBorrowRequest(app, service, seller, buyer, dir);
+                  verifyExpiredBorrowRequest(app, service, admin, seller, buyer, dir);
                   verifyAdminReviewContext(app, service, admin, seller, buyer, listingId, dir);
                   long ordinaryAdminId =
                       service.addAccount(
@@ -956,6 +961,7 @@ class UiSmokeTest {
         () -> findButton(main.getScene().getRoot(), "Read full review").fire(),
         verify,
         dir.resolve("ADMIN-review-context.png"));
+    verifyBuyerReviewsAndFilteredModeration(app, service, admin, seller, review, dir);
     service.hideReview(admin, review, "Hidden review remains inspectable by administrators.");
     call(app, "reports");
     long reportId =
@@ -965,6 +971,8 @@ class UiSmokeTest {
             .orElseThrow()
             .number("id");
     selectRowById(main.getScene().getRoot(), reportId);
+    assertTrue(findButton(main.getScene().getRoot(), "Uphold & remove / hide target").isDisabled());
+    assertFalse(findButton(main.getScene().getRoot(), "Record as reviewed").isDisabled());
     inspectActionDialog(
         () -> findButton(main.getScene().getRoot(), "Inspect target").fire(),
         text -> {
@@ -972,6 +980,159 @@ class UiSmokeTest {
           assertTrue(text.contains("Hidden: Yes"));
         },
         dir.resolve("ADMIN-report-review-context.png"));
+  }
+
+  private static void verifyBuyerReviewsAndFilteredModeration(
+      MarketplaceApp app, MarketplaceService service, MarketplaceService.Session admin,
+      MarketplaceService.Session seller, long fiveStar, Path dir) throws Exception {
+    var other = service.login("bob", "BuyerDemo!2026", "BUYER");
+    long sellerId = service.profile(seller).number("id");
+    long giveaway = service.listings(other, "all").stream()
+        .filter(row -> row.is("type", "GIVEAWAY")).findFirst().orElseThrow().number("id");
+    long claim = service.propose(other, giveaway, new MarketplaceService.Terms(0, 0, 0), "ui-review-claim");
+    long collected = service.accept(seller, claim, 1);
+    service.complete(other, collected);
+    String comment = "The meetup was at the Library.";
+    long threeStar = service.review(other, collected, 3, comment, false);
+    Stage main = (Stage) get(app, "stage");
+    set(app, "session", other);
+    set(app, "me", service.profile(other));
+    long loan = service.listings(other, "all").stream().filter(row -> row.is("type", "LEND"))
+        .findFirst().orElseThrow().number("id");
+    call(app, "detail", loan, true);
+    Stage item = popupStage("Listing details");
+    findButton(item.getScene().getRoot(), "Seller reviews").fire();
+    Stage reviews = popupStage("Seller reviews");
+    Node publicRoot = reviews.getScene().getRoot();
+    ComboBox<String> order = selector(publicRoot, "Sort reviews by");
+    assertEquals(List.of("Most recent", "Most helpful"), order.getItems());
+    assertTrue(reviewCards(publicRoot).getFirst().getChildren().getFirst() instanceof Label first
+        && first.getText().contains(comment));
+    assertTrue(findButton(reviewCards(publicRoot).getFirst(), "Mark helpful").isDisabled());
+    findButton(reviewCards(publicRoot).getLast(), "Mark helpful").fire();
+    assertTrue(findButton(reviewCards(publicRoot).getLast(), "Marked helpful").isDisabled());
+    assertEquals(1, service.reviews(other, sellerId, true).getFirst().number("helpful"));
+    order.setValue("Most helpful");
+    order.fireEvent(new javafx.event.ActionEvent());
+    assertNotNull(findButton(reviewCards(publicRoot).getFirst(), "Marked helpful"));
+    capture(reviews.getScene(), dir.resolve("BUYER-review-vote-and-sort.png"));
+    order.setValue("Most recent");
+    order.fireEvent(new javafx.event.ActionEvent());
+    assertTrue(findButton(reviewCards(publicRoot).getFirst(), "Mark helpful").isDisabled());
+    item.close();
+
+    set(app, "session", admin);
+    set(app, "me", service.profile(admin));
+    call(app, "reviews", 0L);
+    Node adminRoot = main.getScene().getRoot();
+    TableView<Row> table = tableWithColumn(adminRoot, "score");
+    ComboBox<String> scope = selector(adminRoot, "Search column");
+    scope.setValue("buyer");
+    TextField search = (TextField) nodes(adminRoot).stream().filter(n -> n instanceof TextField field
+        && "Search Buyer".equals(field.getPromptText())).findFirst().orElseThrow();
+    search.setText("bob");
+    assertEquals(List.of(threeStar), table.getItems().stream().map(row -> row.number("id")).toList());
+    search.clear();
+    selectRowById(adminRoot, fiveStar);
+    selector(adminRoot, "seller").setValue("charlie");
+    selector(adminRoot, "score").setValue("3");
+    DatePicker from = nodes(adminRoot).stream().filter(DatePicker.class::isInstance)
+        .map(DatePicker.class::cast).findFirst().orElseThrow();
+    from.setValue(java.time.Instant.ofEpochSecond(service.adminReviewDetail(admin, threeStar).number("created_at"))
+        .atZone(java.time.ZoneId.of("Asia/Hong_Kong")).toLocalDate());
+    assertTrue(table.getSelectionModel().isEmpty());
+    assertEquals(List.of(threeStar), table.getItems().stream().map(row -> row.number("id")).toList());
+    selectRowById(adminRoot, threeStar);
+    Button hide = findButton(adminRoot, "Hide selected review");
+    submitModeration(hide, "", text -> assertTrue(text.contains("moderation reason is required")), null);
+    assertEquals(0, service.adminReviewDetail(admin, threeStar).number("hidden"));
+    selectRowById(adminRoot, threeStar);
+    submitModeration(hide, "UI direct moderation test", text -> {
+      assertTrue(text.contains("3 stars"));
+      assertTrue(text.contains(comment));
+      selector(adminRoot, "score").setValue("All");
+      from.setValue(null);
+      selectRowById(adminRoot, fiveStar);
+    }, dir.resolve("ADMIN-review-hide-confirmation.png"));
+    assertEquals(1, service.adminReviewDetail(admin, threeStar).number("hidden"));
+    assertEquals(0, service.adminReviewDetail(admin, fiveStar).number("hidden"));
+
+    set(app, "session", seller);
+    set(app, "me", service.profile(seller));
+    call(app, "reviews", sellerId);
+    assertEquals(List.of(fiveStar), tableWithColumn(main.getScene().getRoot(), "score").getItems()
+        .stream().map(row -> row.number("id")).toList());
+    set(app, "session", other);
+    set(app, "me", service.profile(other));
+    findButton(publicRoot, "Refresh reviews").fire();
+    assertEquals(1, reviewCards(publicRoot).size());
+    assertTrue(nodes(publicRoot).stream().anyMatch(node -> node instanceof Label label
+        && label.getText().equals("Average rating: 5.00 / 5")));
+    reviews.close();
+    set(app, "session", admin);
+    set(app, "me", service.profile(admin));
+  }
+
+  private static List<VBox> reviewCards(Node root) {
+    return nodes(root).stream().distinct().filter(n -> n instanceof VBox
+            && n.getStyleClass().contains("card"))
+        .map(VBox.class::cast).toList();
+  }
+
+  private static void submitModeration(
+      Button action, String reason, java.util.function.Consumer<String> verify, Path screenshot) {
+    AtomicBoolean inspected = new AtomicBoolean();
+    AtomicReference<Throwable> failure = new AtomicReference<>();
+    Timeline dialogs = new Timeline(new KeyFrame(Duration.millis(50), event -> {
+      if (!Platform.isNestedLoopRunning()) return;
+      for (Window window : new ArrayList<>(Window.getWindows())) {
+        if (!window.isShowing() || window.getScene() == null) continue;
+        DialogPane pane = nodes(window.getScene().getRoot()).stream()
+            .filter(DialogPane.class::isInstance).map(DialogPane.class::cast).findFirst().orElse(null);
+        if (pane == null) continue;
+        try {
+          if (pane.getContent() instanceof TextArea message) {
+            if (inspected.getAndSet(true)) {
+              assertEquals("Information", pane.getHeaderText());
+              assertFalse(message.getText().contains("skipped"));
+            } else {
+              assertEquals(!reason.isEmpty(), pane.getButtonTypes().contains(ButtonType.CANCEL));
+              verify.accept(message.getText());
+              if (screenshot != null) capture(window.getScene(), screenshot);
+            }
+          } else {
+            TextField input = nodes(pane).stream().filter(TextField.class::isInstance)
+                .map(TextField.class::cast).findFirst().orElseThrow();
+            input.setText(reason);
+          }
+        } catch (Throwable problem) {
+          failure.set(problem);
+        } finally {
+          ((Button) pane.lookupButton(failure.get() != null
+              && pane.getButtonTypes().contains(ButtonType.CANCEL) ? ButtonType.CANCEL : ButtonType.OK)).fire();
+        }
+        return;
+      }
+    }));
+    dialogs.setCycleCount(Timeline.INDEFINITE);
+    dialogs.play();
+    try { action.fire(); } finally { dialogs.stop(); }
+    assertTrue(inspected.get(), "Expected a moderation confirmation or validation dialog");
+    if (failure.get() != null) fail("Moderation dialog check failed", failure.get());
+  }
+
+  @SuppressWarnings("unchecked")
+  private static ComboBox<String> selector(Node root, String label) {
+    return (ComboBox<String>) nodes(root).stream().filter(node -> node instanceof ComboBox<?> c
+        && (label.equals(c.getAccessibleText()) || label.equals(c.getPromptText())))
+        .findFirst().orElseThrow();
+  }
+
+  @SuppressWarnings("unchecked")
+  private static TableView<Row> tableWithColumn(Node root, String column) {
+    return (TableView<Row>) nodes(root).stream().filter(node -> node instanceof TableView<?> table
+        && table.getColumns().stream().anyMatch(c -> column.equals(c.getUserData())))
+        .findFirst().orElseThrow();
   }
 
   @SuppressWarnings("unchecked")
@@ -1155,10 +1316,11 @@ class UiSmokeTest {
         inputById(counter.getScene().getRoot(), "borrow-end").getText());
     capture(counter.getScene(), dir.resolve("SELLER-borrow-counter-duration.png"));
     counter.close();
+    service.saveAssociation(buyer, "favourite", Long.toString(loan), true);
+    verifyReportSyncAfterTakedown(app, service, admin, buyer, loan, dir);
     set(app, "session", buyer);
     set(app, "me", service.profile(buyer));
-    service.saveAssociation(buyer, "favourite", Long.toString(loan), true);
-    service.removeListing(admin, loan, "Removed during UI regression", false);
+    call(app, "dashboard");
     call(app, "detail", loan, false);
     Stage historical = popupStage("Listing details");
     assertTrue(findButton(historical.getScene().getRoot(), "Report listing").isDisabled());
@@ -1177,9 +1339,59 @@ class UiSmokeTest {
     historical.close();
   }
 
+  private static void verifyReportSyncAfterTakedown(
+      MarketplaceApp app, MarketplaceService service, MarketplaceService.Session admin,
+      MarketplaceService.Session buyer, long listingId, Path dir) throws Exception {
+    service.report(buyer, listingId, false, "Check this listing for a moderation decision.");
+    long reportId = service.reports(admin).stream().filter(r -> r.number("listing_id") == listingId)
+        .findFirst().orElseThrow().number("id");
+    set(app, "session", admin);
+    set(app, "me", service.profile(admin));
+    call(app, "dashboard");
+    Stage main = (Stage) get(app, "stage");
+    Node root = main.getScene().getRoot();
+    findButton(root, "Reports").fire();
+    selectRowById(root, reportId);
+    assertFalse(findButton(root, "Uphold & remove / hide target").isDisabled());
+    assertTrue(findButton(root, "Record as reviewed").isDisabled());
+
+    findButton(root, "All listings").fire();
+    selectRowById(root, listingId);
+    String reason = "Removed during UI regression";
+    submitModeration(findButton(root, "Take down"), reason,
+        text -> assertTrue(text.contains("Remove selected listings?")), null);
+    findButton(root, "Reports").fire();
+    TableView<Row> table = tableWithColumn(root, "target_status");
+    Row pending = table.getItems().stream().filter(r -> r.number("id") == reportId).findFirst().orElseThrow();
+    assertTrue(pending.is("target_status", "REMOVED"));
+    assertTrue(pending.is("status", "PENDING"));
+    selectRowById(table, reportId);
+    assertTrue(findButton(root, "Uphold & remove / hide target").isDisabled());
+    assertFalse(findButton(root, "Dismiss report").isDisabled());
+    assertFalse(findButton(root, "Record as reviewed").isDisabled());
+    capture(main.getScene(), dir.resolve("ADMIN-report-after-takedown.png"));
+    findButton(root, "Inspect target").fire();
+    Stage target = popupStage("Listing details");
+    assertTrue(nodes(target.getScene().getRoot()).stream().anyMatch(n -> n instanceof Label label
+        && label.getText().contains(reason)));
+    target.close();
+
+    int versions = service.versions(admin, listingId).size();
+    submitModeration(findButton(root, "Record as reviewed"), "Evidence reviewed; already removed.",
+        text -> assertTrue(text.contains("without changing its target")), null);
+    selectRowById(table, reportId);
+    Row decided = table.getSelectionModel().getSelectedItem();
+    assertTrue(decided.is("status", "REVIEWED"));
+    assertTrue(decided.is("target_status", "REMOVED"));
+    assertTrue(findButton(root, "Record as reviewed").isDisabled());
+    assertEquals(reason, service.detail(admin, listingId, false).text("reason"));
+    assertEquals(versions, service.versions(admin, listingId).size());
+  }
+
   private static void verifyExpiredBorrowRequest(
       MarketplaceApp app,
       MarketplaceService service,
+      MarketplaceService.Session admin,
       MarketplaceService.Session seller,
       MarketplaceService.Session buyer,
       Path dir)
@@ -1189,7 +1401,13 @@ class UiSmokeTest {
             .filter(row -> row.is("type", "LEND") && row.is("status", "LIVE"))
             .findFirst()
             .orElseThrow();
-    long start = java.time.Instant.now().getEpochSecond() + 2;
+    long returnListing = service.saveListing(seller, 0, service.profile(seller).number("id"),
+        new MarketplaceService.ListingInput("Loan receipt confirmation", "Books", "", "LEND",
+            "USED", "A separate loan for the overdue confirmation flow.", 0, 3600,
+            "Library", ListingPhotoFixtures.one()), true, 0);
+    service.moderate(admin, returnListing, true, "",
+        service.detail(admin, returnListing, false).number("revision"));
+    long start = java.time.Instant.now().getEpochSecond() + 6;
     long end = start + 5;
     long request =
         service.propose(
@@ -1197,6 +1415,9 @@ class UiSmokeTest {
             listing.number("id"),
             new MarketplaceService.Terms(0, start, end),
             "ui-expired-borrow");
+    long accepted = service.propose(buyer, returnListing,
+        new MarketplaceService.Terms(0, start, end), "ui-expired-deal");
+    long dealId = service.accept(seller, accepted, 1);
     Object loop = new Object();
     Timeline waitForEnd = new Timeline();
     waitForEnd
@@ -1243,6 +1464,80 @@ class UiSmokeTest {
     call(app, "dashboard");
     call(app, "deals", false);
     capture(((Stage) get(app, "stage")).getScene(), dir.resolve("SELLER-auto-rejected-borrow.png"));
+    verifySellerReceipt(app, service, admin, seller, dealId, dir);
+  }
+
+  private static void verifySellerReceipt(
+      MarketplaceApp app, MarketplaceService service, MarketplaceService.Session admin,
+      MarketplaceService.Session seller, long dealId, Path dir) throws Exception {
+    Stage main = (Stage) get(app, "stage");
+    set(app, "session", admin);
+    set(app, "me", service.profile(admin));
+    call(app, "dashboard");
+    findButton(main.getScene().getRoot(), "All deals").fire();
+    Node root = main.getScene().getRoot();
+    selector(root, "overdue").setValue("OVERDUE");
+    TableView<Row> table = tableWithColumn(root, "overdue");
+    assertEquals(List.of(dealId), table.getItems().stream().map(row -> row.number("id")).toList());
+    assertEquals("RETURNED", table.getItems().getFirst().text("status"));
+    main.getScene().getRoot().applyCss();
+    main.getScene().getRoot().layout();
+    assertTrue(table.lookupAll(".table-row-cell").stream().anyMatch(node -> node instanceof TableRow<?> row
+        && row.getItem() == table.getItems().getFirst()
+        && row.getBackground().getFills().stream().anyMatch(fill -> Color.web("#ffd5d5").equals(fill.getFill()))));
+    capture(main.getScene(), dir.resolve("ADMIN-overdue-after-auto-return.png"));
+
+    set(app, "session", seller);
+    set(app, "me", service.profile(seller));
+    call(app, "dashboard");
+    call(app, "deals", false);
+    TableView<Row> sellerDeals = tableWithColumn(main.getScene().getRoot(), "return_confirmed_at");
+    Button receipt = findButton(main.getScene().getRoot(), "Confirm item received");
+    assertTrue(receipt.isDisabled());
+    selectRowById(sellerDeals, dealId);
+    assertFalse(receipt.isDisabled());
+    ScrollPane workspace = (ScrollPane) ((javafx.scene.layout.BorderPane) get(app, "shell")).getCenter();
+    workspace.setVvalue(workspace.getVmax());
+    capture(main.getScene(), dir.resolve("SELLER-confirm-borrow-receipt.png"));
+    Timeline accept = dismissDialogs(true);
+    try { receipt.fire(); } finally { accept.stop(); }
+    Row confirmed = sellerDeals.getItems().stream().filter(row -> row.number("id") == dealId)
+        .findFirst().orElseThrow();
+    assertTrue(confirmed.number("return_confirmed_at") > 0);
+    assertEquals("RETURNED", confirmed.text("status"));
+    set(app, "session", admin);
+    set(app, "me", service.profile(admin));
+    call(app, "deals", false);
+    selector(main.getScene().getRoot(), "overdue").setValue("OVERDUE");
+    assertTrue(tableWithColumn(main.getScene().getRoot(), "overdue").getItems().isEmpty());
+  }
+
+  private static void verifyNotificationSelection(TableView<?> table, Stage stage) {
+    assertTrue(table.getItems().size() >= 2, "The notification fixture needs a selectable range");
+    table.requestFocus();
+    table.getSelectionModel().clearAndSelect(0);
+    table.getFocusModel().focus(0);
+    Event.fireEvent(table, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.DOWN, true, false, false, false));
+    assertEquals(List.of(0, 1), new ArrayList<>(table.getSelectionModel().getSelectedIndices()));
+    findButton(stage.getScene().getRoot(), "Refresh").requestFocus();
+    assertReadableNotices(table, stage);
+    table.getSelectionModel().clearSelection();
+    assertReadableNotices(table, stage);
+  }
+
+  private static void assertReadableNotices(TableView<?> table, Stage stage) {
+    stage.getScene().getRoot().applyCss();
+    stage.getScene().getRoot().layout();
+    Set<Integer> rendered = new HashSet<>();
+    for (Node node : table.lookupAll(".table-cell")) {
+      if (!(node instanceof TableCell<?, ?> cell) || cell.isEmpty() || cell.getIndex() > 1
+          || !"display_message".equals(cell.getTableColumn().getUserData())) continue;
+      assertEquals(((Row) table.getItems().get(cell.getIndex())).text("display_message"), cell.getText());
+      assertInstanceOf(Color.class, cell.getTextFill());
+      assertTrue(((Color) cell.getTextFill()).getBrightness() < 0.45, "Text must remain legible after range selection");
+      rendered.add(cell.getIndex());
+    }
+    assertEquals(Set.of(0, 1), rendered);
   }
 
   private static void assertNavigation(Node root, String expected) {

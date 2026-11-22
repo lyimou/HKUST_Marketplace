@@ -1,1 +1,1 @@
-tagSearchIndex = [{"l":"Constant Field Values","h":"","u":"constant-values.html"},{"l":"Serialized Form","h":"","u":"serialized-form.html"}];updateSearchResults();
+tagSearchIndex = [{"l":"Constant Field Values","h":"","u":"constant-values.html"},{"l":"Implemented tasks","h":"package com.hkust.marketplace","d":"Section","u":"com/hkust/marketplace/package-summary.html#implemented-tasks"},{"l":"Serialized Form","h":"","u":"serialized-form.html"}];updateSearchResults();

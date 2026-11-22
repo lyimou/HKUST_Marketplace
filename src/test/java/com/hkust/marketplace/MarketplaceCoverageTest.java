@@ -664,7 +664,11 @@ class MarketplaceCoverageTest {
         () -> service.resolveReport(admin, reviewReport, true, "again"));
     service.resolveReport(admin, listingReport, false, "not actionable");
 
-    service.hideReview(admin, review, "moderation");
+    assertEquals(1, service.adminReviewDetail(admin, review).number("hidden"));
+    assertThrows(
+        IllegalArgumentException.class, () -> service.hideReview(admin, review, "already moderated"));
+    assertEquals(1, service.auditLog(admin).stream()
+        .filter(row -> row.is("action", "HIDE_REVIEW") && row.number("subject_id") == review).count());
     assertThrows(IllegalArgumentException.class, () -> service.helpful(buyer2, review));
 
     long note = service.notifications(buyer, false).getFirst().number("id");

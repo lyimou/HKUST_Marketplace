@@ -24,7 +24,7 @@ final class Database {
                     .readAllBytes(),
                 java.nio.charset.StandardCharsets.UTF_8);
         for (String sql : schema.split(";")) if (!sql.isBlank()) s.execute(sql);
-        migrateAdminLevel(c);
+        migrateSchema(c);
       }
     } catch (Exception e) {
       throw new IllegalStateException("Cannot initialize database", e);
@@ -32,18 +32,17 @@ final class Database {
   }
 
   /**
-   * Add administrator hierarchy once while retaining accounts and existing credentials.
+   * Add missing schema fields once when opening an existing marketplace database.
    *
    * <pre>
    * Args:
    * - connection: The initialized database connection, outside another transaction.
    *
    * Returns:
-   * - No value; a legacy database gains the hierarchy column and its first active
-   *   administrator becomes the super administrator. Reopening never promotes new accounts.
+   * - No value; existing accounts and deals are retained. No seller receipts are inferred.
    * </pre>
    */
-  private void migrateAdminLevel(Connection connection) throws SQLException {
+  private void migrateSchema(Connection connection) throws SQLException {
     try (Statement statement = connection.createStatement()) {
       statement.execute("BEGIN IMMEDIATE");
       try {
@@ -55,6 +54,10 @@ final class Database {
               "ALTER TABLE users ADD COLUMN admin_level TEXT NOT NULL DEFAULT 'ADMIN' CHECK(admin_level IN ('ADMIN','SUPER_ADMIN'))");
           statement.execute(
               "UPDATE users SET admin_level='SUPER_ADMIN' WHERE id=(SELECT id FROM users WHERE role='ADMIN' ORDER BY CASE WHEN status='ACTIVE' THEN 0 ELSE 1 END,id LIMIT 1)");
+        }
+        if (query(connection, "PRAGMA table_info(deals)").stream()
+            .noneMatch(column -> column.is("name", "return_confirmed_at"))) {
+          statement.execute("ALTER TABLE deals ADD COLUMN return_confirmed_at INTEGER");
         }
         statement.execute("COMMIT");
       } catch (SQLException | RuntimeException error) {

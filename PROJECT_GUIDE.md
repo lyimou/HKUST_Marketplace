@@ -153,6 +153,8 @@ If only the proposed start has passed but the end is still future, the request i
 
 The background task runs every second and does not depend on the buyer being logged in. It also runs while the JavaFX window is on the login page. To keep expiry rejection, reminders and returns running after closing every window, start `start-worker.cmd`, which uses the same SQLite database. Running the UI and worker together does not duplicate expiry notifications, returns or reminders. If every process is stopped, no code can run during that period; the next start catches up from persisted dates. Authorized request reads and final decisions also recheck proposal expiry, so a stale open window cannot accept an expired proposal.
 
+The system return and the seller's receipt of the physical item are separate. When the item is back, the seller selects the returned borrowing deal under **Incoming requests & deals** and clicks **Confirm item received**. The system still records `RETURNED` automatically at the agreed deadline. **All deals** marks a borrowing deal `OVERDUE` in red after that deadline if the seller has not confirmed receipt, even when the system status is already `RETURNED`. This also applies if a buyer used self-return but the seller has not confirmed receipt by the deadline. Refresh the administrator table after confirmation; the highlight disappears, while the original due and return times remain unchanged. Existing SQLite files gain the optional receipt timestamp when opened; past confirmations are not inferred.
+
 ### 3.4 Giveaway claim
 
 1. On a GIVEAWAY listing click **Claim giveaway** and confirm.
@@ -194,11 +196,15 @@ History includes deals-per-month and category charts plus badges for 1, 10 and 2
 
 Only the buyer of a COMPLETED or RETURNED deal may review, and each deal allows at most one review. A public anonymous review hides the buyer identity but remains traceable in the database and to administrators; other users see only the public projection. Hidden reviews do not count toward the public average. Each buyer may mark a review helpful once and cannot vote for their own review.
 
+On a listing's **Seller reviews** window, choose **Most recent** or **Most helpful**. A buyer can select **Mark helpful** directly on another buyer's review. After voting, that review shows **Marked helpful** and the count updates. A seller or administrator cannot vote.
+
+See [buyer review sorting and voting](docs/screenshots/buyer-review-vote-and-sort.png) and [the administrator's moderation confirmation](docs/screenshots/admin-review-hide-confirmation.png) for examples.
+
 Buyer/seller review tables omit raw hidden/anonymous flags. Anonymous is already shown as the author label; ordinary users do not need the moderation flag. The seller column/filter is also omitted when the page concerns only one selected seller.
 
-Sellers can choose and edit reply templates, reply to reviews or report a review. The reply notification goes to the real buyer even when the review is anonymous. Sellers cannot hide reviews themselves. An administrator hiding a review in **Seller ratings** must provide a reason. **Reports** lets an administrator inspect the target, record a resolution and uphold or dismiss the report.
+Sellers can choose and edit reply templates, reply to reviews or report a review. The reply notification goes to the real buyer even when the review is anonymous. Sellers cannot hide reviews themselves. In **Seller ratings**, the administrator selects one review, enters a reason, and checks its stars, listing, participants and text in the confirmation. After hiding, administrators retain the record for inspection, while the buyer's reviews window and the seller's feedback table update when refocused or refreshed. **Reports** lets an administrator inspect the target, record a resolution and uphold or dismiss the report.
 
-A report does not automatically remove a listing. Upholding a report applies the appropriate removal/hide action; dismissing it records the outcome. Resolving the same report twice is rejected.
+A report does not automatically remove a listing. In **Reports**, **Target status** shows the listing or review's current state separately from the report's decision status. If a listing is taken down or deleted elsewhere, or a review is already hidden, **Uphold & remove / hide target** is disabled. The administrator can still **Inspect target**, **Record as reviewed** with a written note, or **Dismiss report**. Recording a decision does not change the original moderation reason or send another removal notification. Refresh an open Reports page to see changes made elsewhere; the service also checks the target again at confirmation. Resolving the same report twice is rejected.
 
 The Report listing button and service reject removed/deleted or otherwise nonpublic targets, even if a buyer saved the item as a favourite before removal. Authorized historical details and chats remain readable. Public SOLD/GIVEN listings can still be reported from details, including details reopened from My deals. The specification does not define a reporting deadline, so the application does not add one.
 

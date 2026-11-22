@@ -86,9 +86,37 @@ loadScripts(document, 'script');</script>
 <div class="table-header col-first">Modifier and Type</div>
 <div class="table-header col-second">Constant Field</div>
 <div class="table-header col-last">Value</div>
+<div class="col-first even-row-color"><code id="com.hkust.marketplace.MarketplaceApp.MOST_HELPFUL">private&nbsp;static&nbsp;final&nbsp;<a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second even-row-color"><code><a href="com/hkust/marketplace/MarketplaceApp.html#MOST_HELPFUL">MOST_HELPFUL</a></code></div>
+<div class="col-last even-row-color"><code>"Most helpful"</code></div>
+<div class="col-first odd-row-color"><code id="com.hkust.marketplace.MarketplaceApp.MOST_RECENT">private&nbsp;static&nbsp;final&nbsp;<a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second odd-row-color"><code><a href="com/hkust/marketplace/MarketplaceApp.html#MOST_RECENT">MOST_RECENT</a></code></div>
+<div class="col-last odd-row-color"><code>"Most recent"</code></div>
 <div class="col-first even-row-color"><code id="com.hkust.marketplace.MarketplaceApp.MULTI_SELECT_HELP">private&nbsp;static&nbsp;final&nbsp;<a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
 <div class="col-second even-row-color"><code><a href="com/hkust/marketplace/MarketplaceApp.html#MULTI_SELECT_HELP">MULTI_SELECT_HELP</a></code></div>
 <div class="col-last even-row-color"><code>"Select multiple rows: hold Ctrl and click. Use Shift to select a continuous range."</code></div>
+</div>
+</li>
+<li>
+<div class="caption"><span>com.hkust.marketplace.com.hkust.marketplace.MarketplaceApp.Grid</span></div>
+<div class="summary-table three-column-summary">
+<div class="table-header col-first">Modifier and Type</div>
+<div class="table-header col-second">Constant Field</div>
+<div class="table-header col-last">Value</div>
+<div class="col-first even-row-color"><code id="com.hkust.marketplace.MarketplaceApp.Grid.ALL_SEARCH_COLUMNS">private&nbsp;static&nbsp;final&nbsp;<a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second even-row-color"><code><a href="com/hkust/marketplace/MarketplaceApp.Grid.html#ALL_SEARCH_COLUMNS">ALL_SEARCH_COLUMNS</a></code></div>
+<div class="col-last even-row-color"><code>"All displayed columns"</code></div>
+</div>
+</li>
+<li>
+<div class="caption"><span>com.hkust.marketplace.<a href="com/hkust/marketplace/MarketplaceService.html" title="class in com.hkust.marketplace">MarketplaceService</a></span></div>
+<div class="summary-table three-column-summary">
+<div class="table-header col-first">Modifier and Type</div>
+<div class="table-header col-second">Constant Field</div>
+<div class="table-header col-last">Value</div>
+<div class="col-first even-row-color"><code id="com.hkust.marketplace.MarketplaceService.REPORT_WITH_TARGET">private&nbsp;static&nbsp;final&nbsp;<a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second even-row-color"><code><a href="com/hkust/marketplace/MarketplaceService.html#REPORT_WITH_TARGET">REPORT_WITH_TARGET</a></code></div>
+<div class="col-last even-row-color"><code>"SELECT p.*, CASE\n  WHEN l.deleted_at IS NOT NULL THEN \'DELETED\'\n  WHEN p.listing_id IS NOT NULL THEN l.status\n  WHEN r.hidden &lt;&gt; 0 THEN \'HIDDEN\'\n  ELSE \'VISIBLE\'\nEND AS target_status\nFROM reports p\nLEFT JOIN listings l ON l.id=p.listing_id\nLEFT JOIN reviews r ON r.id=p.review_id\n"</code></div>
 </div>
 </li>
 <li>

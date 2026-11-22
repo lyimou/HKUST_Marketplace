@@ -9,6 +9,8 @@ import java.util.*;
 import java.util.concurrent.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class MarketplaceServiceTest {
   @TempDir Path temp;
@@ -593,12 +595,65 @@ class MarketplaceServiceTest {
     assertThrows(IllegalArgumentException.class, () -> service.report(buyer, id, false, ""));
     service.report(buyer, id, false, "Misleading description");
     long report = service.reports(admin).getFirst().number("id");
+    service.report(buyer2, id, false, "Related concern");
+    long second = service.reports(admin).getFirst().number("id");
     assertEquals("LIVE", service.detail(buyer, id, false).text("status"));
     service.resolveReport(admin, report, true, "Confirmed misleading");
     assertEquals("REMOVED", service.detail(admin, id, false).text("status"));
     assertThrows(
         IllegalArgumentException.class,
         () -> service.resolveReport(admin, report, false, "Changed mind"));
+    assertEquals("REMOVED", reportRecord(second).text("target_status"));
+    assertThrows(IllegalArgumentException.class,
+        () -> service.resolveReport(admin, second, true, "Duplicate takedown"));
+    service.resolveReport(admin, second, false, "The second allegation is unsupported");
+    assertEquals("DISMISSED", reportRecord(second).text("status"));
+    assertEquals("Confirmed misleading", service.detail(admin, id, false).text("reason"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void listingRemovalDisablesFurtherModerationWithoutResolvingItsReport(boolean deleted) {
+    long listing = listing("SELL");
+    service.report(buyer, listing, false, "The listing is misleading");
+    long reportId = service.reports(admin).getFirst().number("id");
+    assertEquals("LIVE", reportRecord(reportId).text("target_status"));
+    assertThrows(IllegalArgumentException.class, () -> service.decideReport(admin, reportId,
+        MarketplaceService.ReportDecision.REVIEW_ONLY, "Cannot take a shortcut"));
+
+    service.removeListing(admin, listing, "Removed from All listings", deleted);
+    Row pending = reportRecord(reportId);
+    assertEquals("PENDING", pending.text("status"));
+    assertEquals(deleted ? "DELETED" : "REMOVED", pending.text("target_status"));
+    Row originalRemoval = service.detail(admin, listing, false);
+    int versions = service.versions(admin, listing).size();
+    int sellerNotices = service.notifications(seller, false).size();
+    int reporterNotices = service.notifications(buyer, false).size();
+
+    assertThrows(IllegalArgumentException.class,
+        () -> service.resolveReport(admin, reportId, true, "Do not replace the removal reason"));
+    assertEquals("PENDING", reportRecord(reportId).text("status"));
+    assertEquals(reporterNotices, service.notifications(buyer, false).size());
+    service.decideReport(admin, reportId, MarketplaceService.ReportDecision.REVIEW_ONLY,
+        "Checked the evidence; the target was already removed");
+
+    Row reviewed = reportRecord(reportId);
+    assertEquals("REVIEWED", reviewed.text("status"));
+    assertEquals("Checked the evidence; the target was already removed", reviewed.text("resolution"));
+    assertEquals(service.profile(admin).number("id"), reviewed.number("handler_id"));
+    assertEquals(clock.seconds, reviewed.number("resolved_at"));
+    assertEquals(originalRemoval, service.detail(admin, listing, false));
+    assertEquals(versions, service.versions(admin, listing).size());
+    assertEquals(1, service.auditLog(admin).stream()
+        .filter(r -> r.is("action", "REMOVE_LISTING") && r.number("subject_id") == listing).count());
+    assertEquals(sellerNotices, service.notifications(seller, false).size());
+    assertEquals(reporterNotices + 1, service.notifications(buyer, false).size());
+    assertTrue(service.notifications(buyer, false).stream().anyMatch(n -> n.is("category", "REPORT_UPDATE")
+        && n.number("ref_id") == reportId && n.text("message").contains("already moderated")));
+  }
+
+  private Row reportRecord(long id) {
+    return service.reports(admin).stream().filter(row -> row.number("id") == id).findFirst().orElseThrow();
   }
 
   @Test

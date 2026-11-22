@@ -1,6 +1,6 @@
 # Test Results
 
-Validation date: **2026-11-18** (Hong Kong).
+Validation date: **2026-11-22** (Hong Kong).
 Environment: **JDK 21.0.12, Maven Wrapper 3.9.6**.
 
 ## Reproduce
@@ -20,11 +20,11 @@ The AI mock server requires localhost connections. The clean verification ran wi
 
 | Test class | Tests | Failures | Errors | Skipped |
 |---|---:|---:|---:|---:|
-| AdminReviewDetailTest | 6 | 0 | 0 | 0 |
+| AdminReviewDetailTest | 8 | 0 | 0 | 0 |
 | AdminUserManagementTest | 11 | 0 | 0 | 0 |
 | AiClientTest | 105 | 0 | 0 | 0 |
 | BorrowRequestExpiryTest | 22 | 0 | 0 | 0 |
-| BorrowReturnRegressionTest | 7 | 0 | 0 | 0 |
+| BorrowReturnRegressionTest | 9 | 0 | 0 | 0 |
 | ConversationPaneTest | 3 | 0 | 0 | 0 |
 | DisplayAndExportTest | 4 | 0 | 0 | 0 |
 | ExportsAndPhotosTest | 4 | 0 | 0 | 0 |
@@ -36,15 +36,15 @@ The AI mock server requires localhost connections. The clean verification ran wi
 | MarketplaceAppRegressionTest | 21 | 0 | 0 | 0 |
 | MarketplaceCoverageTest | 10 | 0 | 0 | 0 |
 | MarketplacePolicyRegressionTest | 20 | 0 | 0 | 0 |
-| MarketplaceServiceTest | 32 | 0 | 0 | 0 |
+| MarketplaceServiceTest | 34 | 0 | 0 | 0 |
 | MessagePresentationTest | 16 | 0 | 0 | 0 |
 | NotificationContextTest | 7 | 0 | 0 | 0 |
 | PasswordRulesTest | 2 | 0 | 0 | 0 |
 | UiSmokeTest | 1 | 0 | 0 | 0 |
 | VersionHistoryPresentationTest | 9 | 0 | 0 | 0 |
-| **Total** | **321** | **0** | **0** | **0** |
+| **Total** | **327** | **0** | **0** | **0** |
 
-All 321 executed cases passed. This is the suite pass rate, not a claim that every input, UI interaction or real AI response is correct. The final clean verification completed at 2026-11-18T18:35:46+08:00 using JDK 21.0.12; earlier measurements describe earlier code or runs.
+All 327 executed cases passed. This is the suite pass rate, not a claim that every input, UI interaction or real AI response is correct. The final clean verification completed at 2026-11-22T18:04:48+08:00 using JDK 21.0.12; earlier measurements describe earlier code or runs.
 
 The JavaFX test waits for the native Windows resize event and asserts the actual scene width before testing the horizontal scrollbar. It also verifies ascending and descending ID sorting after Refresh, search and clearing search; the implementation explicitly restores JavaFX's sort order when replacing the displayed items.
 
@@ -54,22 +54,27 @@ The following counters are taken directly from the top-level `target/site/jacoco
 
 | Scope | Line coverage | Branch coverage |
 |---|---:|---:|
-| **Overall** | **84.88%** (3414/4022) | **80.06%** (1558/1946) |
-| `MarketplaceService` | **99.81%** (1063/1065) | **92.51%** (568/614) |
-| `Database` | **89.86%** (62/69) | **100.00%** (16/16) |
+| **Overall** | **86.34%** (3597/4166) | **81.23%** (1675/2062) |
+| `MarketplaceService` | **99.82%** (1091/1093) | **92.72%** (586/632) |
+| `Database` | **90.28%** (65/72) | **100.00%** (18/18) |
 | `Exports` | **98.39%** (122/124) | **96.88%** (62/64) |
 | `Passwords` | **82.14%** (23/28) | **95.00%** (19/20) |
 | `Photos` | **87.50%** (28/32) | **83.33%** (30/36) |
-| `MarketplaceApp` | **75.16%** (1649/2194) | **69.96%** (638/912) |
+| `MarketplaceApp` | **77.73%** (1763/2268) | **71.98%** (704/978) |
 | `AiClient` | **95.49%** (127/133) | **96.15%** (75/78) |
 | `ConversationPane` | **92.31%** (108/117) | **72.22%** (13/18) |
 | `MessagePresentation` | **100.00%** (39/39) | **100.00%** (23/23) |
 
-**Overall branch coverage is 80.06%, above the 65% requirement.**
+**Overall branch coverage is 81.23%, above the 65% requirement.**
 
 ## What changed
 
-- Latest browse and profile regressions check that price bounds apply only to sale listings, scoped search matches only the selected field, and profile changes respect role. JavaFX exercises read-only quick preview, top-of-window details with a scrollbar, column search, fixed filter options and notification context in the detail window only.
+- Report regressions check target status after independent takedown, soft deletion and review hiding. A stale uphold cannot create another removal, change the original reason or send duplicate notifications. JavaFX uses the actual All listings and Reports controls and records a review-only decision while retaining the removal history. See [Reports after takedown](screenshots/admin-report-after-takedown.png).
+
+- The borrowing regression checks that deadline processing still returns the loan, that its overdue flag survives until the owning seller confirms receipt, and that opening an older database retains existing returns. JavaFX exercises the administrator overdue filter and red highlight, the seller receipt button, and the notification table after Shift range selection and deselection.
+- The review regressions cover per-buyer helpful votes, explicit recent/helpful ordering and the public average after hiding. JavaFX verifies the actual vote and sort controls and the filtered moderation workflow, including that changing the selection during confirmation cannot redirect the operation to another review.
+
+- Browse and profile regressions check that price bounds apply only to sale listings, scoped search matches only the selected field, and profile changes respect role. JavaFX exercises read-only quick preview, top-of-window details with a scrollbar, column search, fixed filter options and notification context in the detail window only.
 
 - `GridSortPresentationTest` adds eight cases for numeric IDs, precise large numbers, prices, ratings, quantities, durations, timestamps, boolean values and missing/inapplicable data. Titles and usernames retain textual sorting. The real UI tests sort IDs beyond 9 and retain the header selection and direction through Refresh and search changes.
 - `ListingDetailPresentationTest` adds six cases for shared saved/unsaved buyer previews, unpublished date placeholders, actual publication dates, public versus moderation details and role-specific metadata. The JavaFX test opens administrator details and unsaved buyer previews through the actual buttons.

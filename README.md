@@ -41,7 +41,7 @@ The main class is `com.hkust.marketplace.MarketplaceApp`. Start it through Maven
 | Unit tests and overall branch coverage | [Test results](docs/test-results.md) |
 | Manual acceptance procedure | [Acceptance and testing](docs/acceptance-and-testing.md) |
 | Reusable black-box test sequence with inputs and Task mapping (Chinese) | [Black-box test plan](docs/blackbox-test-plan-zh.md) |
-| API documentation | [JavaDoc](docs/apidocs/index.html), regenerated with `./mvnw.cmd javadoc:javadoc` |
+| Implemented tasks (JavaDoc) | [Task-to-implementation index](docs/apidocs/com/hkust/marketplace/package-summary.html#implemented-tasks) for all 29 tasks; [JavaDoc home](docs/apidocs/index.html). Regenerate with `./mvnw.cmd javadoc:javadoc`. |
 | Architecture, algorithms, assumptions and highlights | [Supplementary Notes](docs/supplementary-notes.md) |
 | Demonstration sequence | [Demo script](docs/demo-script.md) |
 | AI configuration and factual-review warning | [LLM demo](docs/llm-demo.md) |
