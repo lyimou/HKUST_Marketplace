@@ -2199,6 +2199,7 @@ public final class MarketplaceApp extends Application {
     }
     ComboBox<String> seller = new ComboBox<>(FXCollections.observableArrayList(sellerIds.keySet()));
     seller.setMaxWidth(Double.MAX_VALUE);
+    seller.setDisable(existing != null);
     if (adminEditor && existing == null && !sellerIds.isEmpty())
       seller.getSelectionModel().selectFirst();
     if (adminEditor && existing != null)
