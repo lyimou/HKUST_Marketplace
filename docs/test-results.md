@@ -12,37 +12,37 @@ $env:JAVA_HOME = 'C:\path\to\jdk-21'
 
 The corrected project completed a clean verification with **BUILD SUCCESS / exit code 0**. The measured run used the local Maven cache (`-o`) and made no external AI calls. The JavaFX test requires a desktop session; `test.cmd` enables it. A default run without `marketplace.uiTest=true` skips that test and must not be presented as the same coverage measurement.
 
-The successful run used process-local `JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -Xms16m -Xmx256m` after an earlier JVM startup failed because Windows had insufficient paging-file capacity. Maven 3.9.6 was invoked directly from the Wrapper-downloaded cache to avoid an additional PowerShell startup. These resource settings do not change the application start sxcripts or system configuration.
+The successful run used process-local `JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -Xms16m -Xmx256m` after an earlier JVM startup failed because Windows had insufficient paging-file capacity. Maven 3.9.6 was invoked directly from the Wrapper-downloaded cache to avoid an additional PowerShell startup. These resource settings do not change the application start scripts or system configuration.
 
 The AI mock server requires localhost connections. The clean verification ran with loopback access, used dummy credentials and made no real-provider requests.
 
 ## Unit and integration tests
 
-| Test class                      |         Tests |    Failures |      Errors |     Skipped |
-| ------------------------------- | ------------: | ----------: | ----------: | ----------: |
-| AdminReviewDetailTest           |             8 |           0 |           0 |           0 |
-| AdminUserManagementTest         |            11 |           0 |           0 |           0 |
-| AiClientTest                    |           105 |           0 |           0 |           0 |
-| BorrowRequestExpiryTest         |            22 |           0 |           0 |           0 |
-| BorrowReturnRegressionTest      |             9 |           0 |           0 |           0 |
-| ConversationPaneTest            |             3 |           0 |           0 |           0 |
-| DisplayAndExportTest            |             4 |           0 |           0 |           0 |
-| ExportsAndPhotosTest            |             4 |           0 |           0 |           0 |
-| ExportsRegressionTest           |             5 |           0 |           0 |           0 |
-| GridSortPresentationTest        |             8 |           0 |           0 |           0 |
-| ListingDetailPresentationTest   |             6 |           0 |           0 |           0 |
-| ListingPhotoRequirementTest     |            17 |           0 |           0 |           0 |
-| ListingPreviewPresentationTest  |             5 |           0 |           0 |           0 |
-| MarketplaceAppRegressionTest    |            21 |           0 |           0 |           0 |
-| MarketplaceCoverageTest         |            10 |           0 |           0 |           0 |
-| MarketplacePolicyRegressionTest |            20 |           0 |           0 |           0 |
-| MarketplaceServiceTest          |            34 |           0 |           0 |           0 |
-| MessagePresentationTest         |            16 |           0 |           0 |           0 |
-| NotificationContextTest         |             7 |           0 |           0 |           0 |
-| PasswordRulesTest               |             2 |           0 |           0 |           0 |
-| UiSmokeTest                     |             1 |           0 |           0 |           0 |
-| VersionHistoryPresentationTest  |             9 |           0 |           0 |           0 |
-| **Total**                 | **327** | **0** | **0** | **0** |
+| Test class | Tests | Failures | Errors | Skipped |
+|---|---:|---:|---:|---:|
+| AdminReviewDetailTest | 8 | 0 | 0 | 0 |
+| AdminUserManagementTest | 11 | 0 | 0 | 0 |
+| AiClientTest | 105 | 0 | 0 | 0 |
+| BorrowRequestExpiryTest | 22 | 0 | 0 | 0 |
+| BorrowReturnRegressionTest | 9 | 0 | 0 | 0 |
+| ConversationPaneTest | 3 | 0 | 0 | 0 |
+| DisplayAndExportTest | 4 | 0 | 0 | 0 |
+| ExportsAndPhotosTest | 4 | 0 | 0 | 0 |
+| ExportsRegressionTest | 5 | 0 | 0 | 0 |
+| GridSortPresentationTest | 8 | 0 | 0 | 0 |
+| ListingDetailPresentationTest | 6 | 0 | 0 | 0 |
+| ListingPhotoRequirementTest | 17 | 0 | 0 | 0 |
+| ListingPreviewPresentationTest | 5 | 0 | 0 | 0 |
+| MarketplaceAppRegressionTest | 21 | 0 | 0 | 0 |
+| MarketplaceCoverageTest | 10 | 0 | 0 | 0 |
+| MarketplacePolicyRegressionTest | 20 | 0 | 0 | 0 |
+| MarketplaceServiceTest | 34 | 0 | 0 | 0 |
+| MessagePresentationTest | 16 | 0 | 0 | 0 |
+| NotificationContextTest | 7 | 0 | 0 | 0 |
+| PasswordRulesTest | 2 | 0 | 0 | 0 |
+| UiSmokeTest | 1 | 0 | 0 | 0 |
+| VersionHistoryPresentationTest | 9 | 0 | 0 | 0 |
+| **Total** | **327** | **0** | **0** | **0** |
 
 All 327 executed cases passed. This is the suite pass rate, not a claim that every input, UI interaction or real AI response is correct. The final clean verification completed at 2026-11-24T13:40:42+08:00 using JDK 21.0.13; earlier measurements describe earlier code or runs. The 13.02 Seller-lock change is included in this run.
 
@@ -52,27 +52,30 @@ The JavaFX test waits for the native Windows resize event and asserts the actual
 
 The following counters are taken directly from the top-level `target/site/jacoco/jacoco.xml`. No UI or AI classes were excluded.
 
-| Scope                   |                Line coverage |              Branch coverage |
-| ----------------------- | ---------------------------: | ---------------------------: |
-| **Overall**       | **86.36%** (3603/4172) | **81.25%** (1677/2064) |
-| `MarketplaceService`  | **99.82%** (1091/1093) |   **92.72%** (586/632) |
-| `Database`            |     **90.28%** (65/72) |    **100.00%** (18/18) |
-| `Exports`             |   **98.39%** (122/124) |     **96.88%** (62/64) |
-| `Passwords`           |     **82.14%** (23/28) |     **95.00%** (19/20) |
-| `Photos`              |     **87.50%** (28/32) |     **83.33%** (30/36) |
-| `MarketplaceApp`      | **77.74%** (1764/2269) |   **72.04%** (706/980) |
-| `AiClient`            |   **95.49%** (127/133) |     **96.15%** (75/78) |
-| `ConversationPane`    |   **92.31%** (108/117) |     **72.22%** (13/18) |
-| `MessagePresentation` |    **100.00%** (39/39) |    **100.00%** (23/23) |
+| Scope | Line coverage | Branch coverage |
+|---|---:|---:|
+| **Overall** | **86.36%** (3603/4172) | **81.25%** (1677/2064) |
+| `MarketplaceService` | **99.82%** (1091/1093) | **92.72%** (586/632) |
+| `Database` | **90.28%** (65/72) | **100.00%** (18/18) |
+| `Exports` | **98.39%** (122/124) | **96.88%** (62/64) |
+| `Passwords` | **82.14%** (23/28) | **95.00%** (19/20) |
+| `Photos` | **87.50%** (28/32) | **83.33%** (30/36) |
+| `MarketplaceApp` | **77.74%** (1764/2269) | **72.04%** (706/980) |
+| `AiClient` | **95.49%** (127/133) | **96.15%** (75/78) |
+| `ConversationPane` | **92.31%** (108/117) | **72.22%** (13/18) |
+| `MessagePresentation` | **100.00%** (39/39) | **100.00%** (23/23) |
 
 **Overall branch coverage is 81.25%, above the 65% requirement.**
 
 ## What changed
 
 - Report regressions check target status after independent takedown, soft deletion and review hiding. A stale uphold cannot create another removal, change the original reason or send duplicate notifications. JavaFX uses the actual All listings and Reports controls and records a review-only decision while retaining the removal history. See [Reports after takedown](screenshots/admin-report-after-takedown.png).
+
 - The borrowing regression checks that deadline processing still returns the loan, that its overdue flag survives until the owning seller confirms receipt, and that opening an older database retains existing returns. JavaFX exercises the administrator overdue filter and red highlight, the seller receipt button, and the notification table after Shift range selection and deselection.
 - The review regressions cover per-buyer helpful votes, explicit recent/helpful ordering and the public average after hiding. JavaFX verifies the actual vote and sort controls and the filtered moderation workflow, including that changing the selection during confirmation cannot redirect the operation to another review.
+
 - Browse and profile regressions check that price bounds apply only to sale listings, scoped search matches only the selected field, and profile changes respect role. JavaFX exercises read-only quick preview, top-of-window details with a scrollbar, column search, fixed filter options and notification context in the detail window only.
+
 - `GridSortPresentationTest` adds eight cases for numeric IDs, precise large numbers, prices, ratings, quantities, durations, timestamps, boolean values and missing/inapplicable data. Titles and usernames retain textual sorting. The real UI tests sort IDs beyond 9 and retain the header selection and direction through Refresh and search changes.
 - `ListingDetailPresentationTest` adds six cases for shared saved/unsaved buyer previews, unpublished date placeholders, actual publication dates, public versus moderation details and role-specific metadata. The JavaFX test opens administrator details and unsaved buyer previews through the actual buttons.
 - `VersionHistoryPresentationTest` adds nine cases for readable creation/edit comparisons, currency, duration, timestamps, photo counts, metadata-only versions, malformed legacy data and sensitive-field omission. The real history and before/after windows are opened and captured by `UiSmokeTest`.
