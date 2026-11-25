@@ -17,11 +17,13 @@ HKUST_Marketplace/
 ├─ docs/
 │  ├─ acceptance-and-testing.md
 │  ├─ test-results.md
-│  ├─ ui-revision-notes.md
 │  ├─ interface-and-permission-revisions.md
 │  ├─ presentation-cleanup.md
 │  ├─ demo-script.md
-│  ├─ llm-demo.md
+│  ├─ unittest_report/            Surefire HTML report
+│  ├─ Coverage_report/            JaCoCo HTML, XML and CSV
+│  ├─ JavaDoc/                     Generated JavaDoc and task index
+│  ├─ supplementary/              Supplementary notes
 │  └─ screenshots/
 ├─ src/main/java/com/hkust/marketplace/
 │  ├─ MarketplaceApp.java         JavaFX UI for all three roles and shared components
@@ -69,7 +71,7 @@ HKUST_Marketplace/
 .\mvnw.cmd javafx:run
 ```
 
-On Windows you can also double-click `start.cmd`. The script uses `JAVA_HOME` when set; otherwise it looks for a JDK 21 installation under the usual user and system locations.
+On Windows you can also double-click `start.cmd`. Set `JAVA_HOME` to your JDK 21 installation, or make JDK 21 available on `PATH` before starting it.
 
 If `JAVA_HOME` points to an old JDK, set it for the current PowerShell session:
 
@@ -116,7 +118,7 @@ Sellers may edit or delete only their own DRAFT, PENDING, or unoccupied LIVE lis
 
 My listings defaults to PENDING submissions first. The table still permits its usual column sorting and filters, while omitting the seller's own repeated name and username.
 
-**View details** shows the stored record's actual status and lifecycle dates. Seller **View as buyer** previews the stored content, while the editor's **Preview as buyer** previews current unsaved inputs. Both use the same read-only buyer layout, identified as saved versus unsaved. Unpublished listings show `YYYY-MM-DD HH:mm:ss (after approval)` instead of an invented posting date; published records retain the actual date. See [the detail, preview and sorting guide](docs/history-preview-and-sorting-zh.md).
+**View details** shows the stored record's actual status and lifecycle dates. Seller **View as buyer** previews the stored content, while the editor's **Preview as buyer** previews current unsaved inputs. Both use the same read-only buyer layout, identified as saved versus unsaved. Unpublished listings show `YYYY-MM-DD HH:mm:ss (after approval)`. Published records retain the actual date.
 
 ### 3.2 Buyer browses and buys
 
@@ -198,7 +200,7 @@ Only the buyer of a COMPLETED or RETURNED deal may review, and each deal allows 
 
 On a listing's **Seller reviews** window, choose **Most recent** or **Most helpful**. A buyer can select **Mark helpful** directly on another buyer's review. After voting, that review shows **Marked helpful** and the count updates. A seller or administrator cannot vote.
 
-See [buyer review sorting and voting](docs/screenshots/buyer-review-vote-and-sort.png) and [the administrator's moderation confirmation](docs/screenshots/admin-review-hide-confirmation.png) for examples.
+Chapter 11 of the [black-box execution evidence](docs/screenshots/HKUST-Marketplace-Blackbox-Execution-Evidence.pdf) shows review sorting, voting, and moderation.
 
 Buyer/seller review tables omit raw hidden/anonymous flags. Anonymous is already shown as the author label; ordinary users do not need the moderation flag. The seller column/filter is also omitted when the page concerns only one selected seller.
 
@@ -250,12 +252,12 @@ You can also set the same names as environment variables; environment variables 
 
 **Never commit the key.** `config.properties` is ignored; submit only the blank `config.example.properties`.
 
-- The create-listing page supports short / medium / detailed descriptions, targeting about 10 / 30 / 60 English words with upper limits of 12 / 35 / 70. Sparse facts may produce fewer words. Overlong suggestions are rejected without retrying or changing the draft. See [AI budgets and review inspection](docs/admin-review-and-ai-lengths.md).
+- The create-listing page supports short / medium / detailed descriptions, targeting about 10 / 30 / 60 English words with upper limits of 12 / 35 / 70. Sparse facts may produce fewer words. Overlong suggestions are rejected without retrying or changing the draft.
 - The request contains the item name, category, condition and seller-provided description facts; private chat, account credentials and other users' personal data are not sent. Photos are not uploaded to the LLM.
 - Generated text opens in a separate editable suggestion window. **Apply to description** is required; the listing is never submitted automatically.
 - The seller review page can classify a selected review as positive / neutral / negative and stores the result; charts distinguish analysed results from Unavailable. Normalization is case-insensitive and permits only surrounding single/double quotes, Markdown asterisks/backticks, parentheses and trailing periods. The entire remaining response must equal one of those three labels. Other symbols, explanations, negation, uncertainty and multiple labels are rejected, keeping the existing label unchanged.
 - Missing configuration, network errors, HTTP errors and invalid responses produce explicit feedback; the draft is preserved. The primary message avoids configuration constant names and internal JSON paths; setup problems refer to this guide instead. Description editing and review viewing remain available.
-- The delivered environment does not make paid provider requests without a key. Real provider connectivity and the demo model are documented in [docs/llm-demo.md](docs/llm-demo.md).
+- The delivered environment does not make paid provider requests without a key. See [Supplementary Notes](docs/supplementary/HKUST-Marketplace-Supplementary-Notes.pdf) for the historical provider checks and AI limitations.
 
 ## 6. Database, service boundary and concurrency
 

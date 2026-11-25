@@ -1,7 +1,7 @@
 # Demo Script — HKUST Marketplace (Group 46)
 
 > Goal: cover Buyer / Seller / Admin, all three listing types, AI description, chat, completion and review in 10–12 minutes.
-> Runtime: JDK 21; `config.properties` uses Zhipu GLM (see `docs/llm-demo.md`).
+> Runtime: JDK 21. To demonstrate optional AI features, follow the [LLM setup](../PROJECT_GUIDE.md#5-llm-configuration).
 
 ## 0. Two minutes before the demo
 
@@ -42,7 +42,7 @@ $env:JAVA_HOME = 'C:\path\to\jdk-21'
 4. Use the default **short** style, then click **Generate AI suggestion** (medium/detailed remain available):
    - On success, read the visible factual-review warning, remove any unsupported claims in the editable suggestion window, then **Apply to description**.
    - On HTTP 429/timeout, explain the free-model rate limit and use `glm-4.5-flash` or the manual description; do not block the demo.
-5. **Preview as buyer**: show the buyer-style card (must be LIVE/available, not grey PREVIEW).
+5. **Preview as buyer**: show the read-only buyer layout with the current editor values. The posting time shows a placeholder until approval.
 6. **Submit for review** → confirm; return to My listings and show PENDING at the top of the default order. Point out the selected navigation page highlight.
 7. Sign in as **ADMIN** → Review submissions → **View details** to inspect all photos, the full description and stored metadata → **Approve selected**.
 8. Return to SELLER → show the approval notification and LIVE status in My listings.
@@ -93,4 +93,4 @@ $env:JAVA_HOME = 'C:\path\to\jdk-21'
 - Passwords use PBKDF2 with a random salt; a password change revokes every session.
 - Notifications catch up after offline periods / restart (worker).
 - Soft deletion keeps deals and chats; takedown notifications go only to affected buyers with unresolved requests.
-- Tests: 259/259 passing; overall branch coverage 77.56% (see `docs/test-results.md`). The AI regression cases use localhost mocks, so routine testing does not spend provider quota.
+- The full suite passed 327/327 tests with 81.25% overall branch coverage. The AI regression cases use localhost mocks. See [test results](test-results.md).
