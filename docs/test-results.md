@@ -1,18 +1,22 @@
 # Test Results
 
-Validation date: **2026-11-24** (Hong Kong).
-Environment: **JDK 21.0.13, Maven Wrapper 3.9.6**.
+Validation date: **2026-11-25** (Hong Kong).
+Environment: **JDK 21.0.12, Maven 3.9.6, JUnit 5.11.4, JaCoCo 0.8.13**.
+Source revision: **`b4ddeee`**.
+
+- [Unit Test Report (Surefire HTML)](unittest_report/surefire.html)
+- [Coverage Report (JaCoCo HTML)](Coverage_report/index.html)
 
 ## Reproduce
 
 ```powershell
 $env:JAVA_HOME = 'C:\path\to\jdk-21'
-.\mvnw.cmd clean verify '-Dmarketplace.uiTest=true'
+.\mvnw.cmd clean verify '-Dmarketplace.uiTest=true' 'org.apache.maven.plugins:maven-surefire-report-plugin:3.6.1:report-only'
 ```
 
-The corrected project completed a clean verification with **BUILD SUCCESS / exit code 0**. The measured run used the local Maven cache (`-o`) and made no external AI calls. The JavaFX test requires a desktop session; `test.cmd` enables it. A default run without `marketplace.uiTest=true` skips that test and must not be presented as the same coverage measurement.
+The clean verification completed with **BUILD SUCCESS / exit code 0**. It used Maven offline and ran the JavaFX smoke test on an isolated Windows desktop. The JavaFX test requires a desktop session and runs when `marketplace.uiTest=true` is set. `test.cmd` also enables it.
 
-The successful run used process-local `JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -Xms16m -Xmx256m` after an earlier JVM startup failed because Windows had insufficient paging-file capacity. Maven 3.9.6 was invoked directly from the Wrapper-downloaded cache to avoid an additional PowerShell startup. These resource settings do not change the application start scripts or system configuration.
+The validation used the Maven Wrapper cache and process-local JVM options `-XX:+UseSerialGC -Xms16m -Xmx256m -Dprism.order=sw` for the isolated desktop run.
 
 The AI mock server requires localhost connections. The clean verification ran with loopback access, used dummy credentials and made no real-provider requests.
 
@@ -44,17 +48,17 @@ The AI mock server requires localhost connections. The clean verification ran wi
 | VersionHistoryPresentationTest | 9 | 0 | 0 | 0 |
 | **Total** | **327** | **0** | **0** | **0** |
 
-All 327 executed cases passed. This is the suite pass rate, not a claim that every input, UI interaction or real AI response is correct. The final clean verification completed at 2026-11-24T13:40:42+08:00 using JDK 21.0.13; earlier measurements describe earlier code or runs. The 13.02 Seller-lock change is included in this run.
+All 327 tests passed (**100%**) with zero failures, errors, or skips. The clean verification completed at 2026-11-25 15:32:57 Hong Kong time and includes the 13.02 Seller-lock regression.
 
 The JavaFX test waits for the native Windows resize event and asserts the actual scene width before testing the horizontal scrollbar. It also verifies ascending and descending ID sorting after Refresh, search and clearing search; the implementation explicitly restores JavaFX's sort order when replacing the displayed items.
 
 ## Overall JaCoCo coverage
 
-The following counters are taken directly from the top-level `target/site/jacoco/jacoco.xml`. No UI or AI classes were excluded.
+The following counters come from the top-level [JaCoCo XML](Coverage_report/jacoco.xml) and include the UI and AI classes.
 
 | Scope | Line coverage | Branch coverage |
 |---|---:|---:|
-| **Overall** | **86.36%** (3603/4172) | **81.25%** (1677/2064) |
+| **Overall** | **86.35%** (3598/4167) | **81.25%** (1677/2064) |
 | `MarketplaceService` | **99.82%** (1091/1093) | **92.72%** (586/632) |
 | `Database` | **90.28%** (65/72) | **100.00%** (18/18) |
 | `Exports` | **98.39%** (122/124) | **96.88%** (62/64) |
@@ -69,7 +73,7 @@ The following counters are taken directly from the top-level `target/site/jacoco
 
 ## What changed
 
-- Report regressions check target status after independent takedown, soft deletion and review hiding. A stale uphold cannot create another removal, change the original reason or send duplicate notifications. JavaFX uses the actual All listings and Reports controls and records a review-only decision while retaining the removal history. See [Reports after takedown](screenshots/admin-report-after-takedown.png).
+- Report regressions check target status after independent takedown, soft deletion and review hiding. A stale uphold cannot create another removal, change the original reason or send duplicate notifications. JavaFX uses the actual All listings and Reports controls and records a review-only decision while retaining the removal history. See case 13.07 in the [black-box evidence PDF](screenshots/HKUST-Marketplace-Blackbox-Execution-Evidence.pdf).
 
 - The borrowing regression checks that deadline processing still returns the loan, that its overdue flag survives until the owning seller confirms receipt, and that opening an older database retains existing returns. JavaFX exercises the administrator overdue filter and red highlight, the seller receipt button, and the notification table after Shift range selection and deselection.
 - The review regressions cover per-buyer helpful votes, explicit recent/helpful ordering and the public average after hiding. JavaFX verifies the actual vote and sort controls and the filtered moderation workflow, including that changing the selection during confirmation cannot redirect the operation to another review.
@@ -99,10 +103,10 @@ The following counters are taken directly from the top-level `target/site/jacoco
 
 ## Artifacts and boundaries
 
-JUnit XML/text: `target/surefire-reports/`. JaCoCo HTML/XML/CSV: `target/site/jacoco/`. UI snapshots: `target/ui-smoke/`. These are generated build outputs. API documentation is separately generated with `./mvnw.cmd javadoc:javadoc` and linked at [JavaDoc](apidocs/index.html).
+Maven writes raw JUnit XML and text to `target/surefire-reports/`, the Surefire HTML to `target/reports/`, JaCoCo HTML/XML/CSV to `target/site/jacoco/`, and JavaFX snapshots to `target/ui-smoke/`. The two published reports retain their accompanying HTML assets. See [JavaDoc](JavaDoc/index.html) for the API documentation.
 
 Routine tests do not read real keys or call paid AI services. The earlier six real-provider calls and 23 manual/local checks are historical integration evidence; they are not included in this new formal coverage measurement. Model factual accuracy still requires seller review.
 
 The revoked-session Generate button is exercised in the real JavaFX UI. Successful generation/edit/Apply, the sentiment button workflow and native FileChooser export are not covered end to end and still require manual acceptance. CSV deliberately prefixes leading TAB/CR/LF even in ordinary text; use XLSX for those text values. PDF wrapping tests do not establish that the host has correct CJK/emoji glyphs; font availability remains a platform limitation.
 
-See [fix notes](bug-fix-notes.md), [acceptance steps](acceptance-and-testing.md) and [Supplementary Notes](supplementary-notes.md). Existing screenshots remain examples of screens; paired input/output submission evidence and the final ZIP are separate preparation tasks.
+See the [acceptance steps](acceptance-and-testing.md), [Supplementary Notes (PDF)](supplementary/HKUST-Marketplace-Supplementary-Notes.pdf) and [black-box execution evidence](screenshots/HKUST-Marketplace-Blackbox-Execution-Evidence.pdf).

@@ -1,0 +1,223 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="zh"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ConversationPane.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">marketplace</a> &gt; <a href="index.source.html" class="el_package">com.hkust.marketplace</a> &gt; <span class="el_source">ConversationPane.java</span></div><h1>ConversationPane.java</h1><pre class="source lang-java linenums">package com.hkust.marketplace;
+
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.function.Consumer;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.control.Button;
+import javafx.scene.control.Label;
+import javafx.scene.control.ScrollPane;
+import javafx.scene.control.TextArea;
+import javafx.scene.control.TextField;
+import javafx.scene.input.KeyCode;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.VBox;
+
+/** A private conversation with incoming bubbles on the left and outgoing bubbles on the right. */
+final class ConversationPane extends VBox {
+<span class="fc" id="L25">  private static final DateTimeFormatter TIME =</span>
+<span class="fc" id="L26">      DateTimeFormatter.ofPattern(&quot;dd MMM uuuu, HH:mm&quot;, Locale.ENGLISH)</span>
+<span class="fc" id="L27">          .withZone(ZoneId.of(&quot;Asia/Hong_Kong&quot;));</span>
+
+  private final MarketplaceService service;
+  private final MarketplaceService.Session session;
+  private final String currentUsername;
+  private final long threadId;
+  private final Consumer&lt;Throwable&gt; onError;
+<span class="fc" id="L34">  private final TextField search = new TextField();</span>
+<span class="fc" id="L35">  private final TextArea composer = new TextArea();</span>
+<span class="fc" id="L36">  private final VBox messageList = new VBox(12);</span>
+<span class="fc" id="L37">  private final ScrollPane history = new ScrollPane(messageList);</span>
+<span class="fc" id="L38">  private final Button send = new Button(&quot;Send message&quot;);</span>
+
+  /**
+   * Build a listing-linked conversation while retaining searchable history and formal proposals.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - service: The authenticated marketplace API.
+   * - session: The buyer or seller session that opened the conversation.
+   * - currentUsername: The active account's username, used only for bubble alignment.
+   * - threadId: The private conversation to load and send into.
+   * - formalProposal: Opens the role-appropriate listing proposal or counter form.
+   * - onError: Displays validation, authorization or storage errors to the user.
+   *
+   * Returns:
+   * - A conversation component with loaded history and a multiline message composer.
+   * &lt;/pre&gt;
+   */
+  ConversationPane(
+      MarketplaceService service,
+      MarketplaceService.Session session,
+      String currentUsername,
+      long threadId,
+      Runnable formalProposal,
+      Consumer&lt;Throwable&gt; onError) {
+<span class="fc" id="L63">    super(12);</span>
+<span class="fc" id="L64">    this.service = Objects.requireNonNull(service);</span>
+<span class="fc" id="L65">    this.session = Objects.requireNonNull(session);</span>
+<span class="fc" id="L66">    this.currentUsername = Objects.requireNonNull(currentUsername);</span>
+<span class="fc" id="L67">    this.threadId = threadId;</span>
+<span class="fc" id="L68">    this.onError = Objects.requireNonNull(onError);</span>
+<span class="fc" id="L69">    Objects.requireNonNull(formalProposal);</span>
+<span class="fc" id="L70">    getStyleClass().add(&quot;conversation-pane&quot;);</span>
+
+<span class="fc" id="L72">    search.setPromptText(&quot;Search messages in this conversation&quot;);</span>
+<span class="fc" id="L73">    HBox.setHgrow(search, Priority.ALWAYS);</span>
+<span class="fc" id="L74">    Button find = new Button(&quot;Search&quot;);</span>
+<span class="fc" id="L75">    Button refresh = new Button(&quot;Refresh&quot;);</span>
+<span class="fc" id="L76">    Button clear = new Button(&quot;Clear search&quot;);</span>
+<span class="fc" id="L77">    find.setOnAction(event -&gt; refresh());</span>
+<span class="pc" id="L78">    refresh.setOnAction(event -&gt; refresh());</span>
+<span class="pc" id="L79">    search.setOnAction(event -&gt; refresh());</span>
+<span class="fc" id="L80">    clear.setOnAction(</span>
+        event -&gt; {
+<span class="fc" id="L82">          search.clear();</span>
+<span class="fc" id="L83">          refresh();</span>
+<span class="fc" id="L84">        });</span>
+<span class="fc" id="L85">    HBox tools = new HBox(8, search, find, refresh, clear);</span>
+<span class="fc" id="L86">    tools.setAlignment(Pos.CENTER_LEFT);</span>
+
+<span class="fc" id="L88">    messageList.setPadding(new Insets(14));</span>
+<span class="fc" id="L89">    messageList.getStyleClass().add(&quot;conversation-history&quot;);</span>
+<span class="fc" id="L90">    history.setFitToWidth(true);</span>
+<span class="fc" id="L91">    history.setPrefViewportHeight(390);</span>
+<span class="fc" id="L92">    history.setMinHeight(220);</span>
+<span class="fc" id="L93">    history.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);</span>
+<span class="fc" id="L94">    VBox.setVgrow(history, Priority.ALWAYS);</span>
+
+<span class="fc" id="L96">    composer.setPromptText(&quot;Write a message&quot;);</span>
+<span class="fc" id="L97">    composer.setWrapText(true);</span>
+<span class="fc" id="L98">    composer.setPrefRowCount(3);</span>
+<span class="fc" id="L99">    composer.setMaxHeight(140);</span>
+<span class="fc" id="L100">    composer.setOnKeyPressed(</span>
+        event -&gt; {
+<span class="nc bnc" id="L102" title="All 4 branches missed.">          if (event.isControlDown() &amp;&amp; event.getCode() == KeyCode.ENTER) {</span>
+<span class="nc" id="L103">            event.consume();</span>
+<span class="nc" id="L104">            sendMessage();</span>
+          }
+<span class="nc" id="L106">        });</span>
+<span class="fc" id="L107">    send.getStyleClass().add(&quot;primary&quot;);</span>
+<span class="fc" id="L108">    send.setOnAction(event -&gt; sendMessage());</span>
+<span class="fc" id="L109">    Button proposal = new Button(&quot;Formal offer / counter&quot;);</span>
+<span class="fc" id="L110">    proposal.setOnAction(</span>
+        event -&gt; {
+          try {
+<span class="fc" id="L113">            formalProposal.run();</span>
+<span class="nc" id="L114">          } catch (RuntimeException error) {</span>
+<span class="nc" id="L115">            onError.accept(error);</span>
+<span class="fc" id="L116">          }</span>
+<span class="fc" id="L117">        });</span>
+<span class="fc" id="L118">    Label hint =</span>
+        new Label(
+            &quot;Ctrl+Enter to send · Messages are visible only to this conversation's participants.&quot;);
+<span class="fc" id="L121">    hint.setWrapText(true);</span>
+<span class="fc" id="L122">    hint.getStyleClass().add(&quot;conversation-hint&quot;);</span>
+<span class="fc" id="L123">    getChildren().addAll(tools, history, composer, new HBox(10, send, proposal), hint);</span>
+<span class="fc" id="L124">    refresh();</span>
+<span class="fc" id="L125">  }</span>
+
+  /** Reload only the authorized thread, keeping the current search and chronological ordering. */
+  void refresh() {
+    try {
+<span class="fc" id="L130">      List&lt;MessageView&gt; messages =</span>
+<span class="fc" id="L131">          messageViews(</span>
+<span class="fc" id="L132">              service.messages(session, threadId, search.getText().strip()), currentUsername);</span>
+<span class="fc" id="L133">      messageList.getChildren().clear();</span>
+<span class="fc bfc" id="L134" title="All 2 branches covered.">      if (messages.isEmpty()) {</span>
+<span class="fc" id="L135">        Label empty =</span>
+            new Label(
+<span class="pc bpc" id="L137" title="1 of 2 branches missed.">                search.getText().isBlank()</span>
+<span class="nc" id="L138">                    ? &quot;No messages yet. Start the conversation below.&quot;</span>
+<span class="fc" id="L139">                    : &quot;No matching messages. Clear the search to see the full conversation.&quot;);</span>
+<span class="fc" id="L140">        empty.setWrapText(true);</span>
+<span class="fc" id="L141">        empty.getStyleClass().add(&quot;conversation-empty&quot;);</span>
+<span class="fc" id="L142">        messageList.getChildren().add(empty);</span>
+<span class="fc" id="L143">      } else {</span>
+<span class="fc bfc" id="L144" title="All 2 branches covered.">        for (MessageView message : messages) messageList.getChildren().add(bubble(message));</span>
+      }
+<span class="fc bfc" id="L146" title="All 2 branches covered.">      if (search.getText().isBlank()) history.setVvalue(1);</span>
+<span class="nc" id="L147">    } catch (RuntimeException error) {</span>
+<span class="nc" id="L148">      onError.accept(error);</span>
+<span class="fc" id="L149">    }</span>
+<span class="fc" id="L150">  }</span>
+
+  private HBox bubble(MessageView message) {
+<span class="fc" id="L153">    Label metadata = new Label(message.sender() + &quot; · &quot; + message.time());</span>
+<span class="fc" id="L154">    metadata.setWrapText(true);</span>
+<span class="fc" id="L155">    metadata.getStyleClass().add(&quot;message-metadata&quot;);</span>
+<span class="fc" id="L156">    Label body = new Label(message.content());</span>
+<span class="fc" id="L157">    body.setWrapText(true);</span>
+<span class="fc" id="L158">    body.setMaxWidth(Double.MAX_VALUE);</span>
+<span class="fc" id="L159">    body.getStyleClass().add(&quot;message-content&quot;);</span>
+<span class="fc" id="L160">    VBox bubble = new VBox(5, metadata, body);</span>
+<span class="fc" id="L161">    bubble.setPadding(new Insets(10, 14, 10, 14));</span>
+<span class="fc" id="L162">    bubble</span>
+<span class="fc" id="L163">        .getStyleClass()</span>
+<span class="fc bfc" id="L164" title="All 2 branches covered.">        .addAll(&quot;message-bubble&quot;, message.outgoing() ? &quot;message-outgoing&quot; : &quot;message-incoming&quot;);</span>
+<span class="fc bfc" id="L165" title="All 2 branches covered.">    if (message.proposal()) bubble.getStyleClass().add(&quot;message-proposal&quot;);</span>
+<span class="fc" id="L166">    bubble.maxWidthProperty().bind(messageList.widthProperty().multiply(0.78));</span>
+<span class="fc" id="L167">    HBox row = new HBox(bubble);</span>
+<span class="fc" id="L168">    row.setAlignment(message.alignment());</span>
+<span class="fc" id="L169">    row.getStyleClass().add(&quot;message-row&quot;);</span>
+<span class="fc" id="L170">    return row;</span>
+  }
+
+  private void sendMessage() {
+<span class="fc" id="L174">    send.setDisable(true);</span>
+    try {
+<span class="fc" id="L176">      service.sendMessage(</span>
+<span class="fc" id="L177">          session, threadId, composer.getText().strip(), UUID.randomUUID().toString());</span>
+<span class="fc" id="L178">      composer.clear();</span>
+<span class="fc" id="L179">      search.clear();</span>
+<span class="fc" id="L180">      refresh();</span>
+<span class="fc" id="L181">    } catch (RuntimeException error) {</span>
+<span class="fc" id="L182">      onError.accept(error);</span>
+    } finally {
+<span class="fc" id="L184">      send.setDisable(false);</span>
+    }
+<span class="fc" id="L186">  }</span>
+
+  /** Presentation data deliberately contains no database message ID or raw message-kind text. */
+<span class="fc" id="L189">  record MessageView(</span>
+      String sender, String time, String content, boolean outgoing, boolean proposal) {
+    Pos alignment() {
+<span class="fc bfc" id="L192" title="All 2 branches covered.">      return outgoing ? Pos.CENTER_RIGHT : Pos.CENTER_LEFT;</span>
+    }
+  }
+
+  /**
+   * Project retained message rows into user-facing bubble content.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - rows: Authorized messages in chronological order.
+   * - currentUsername: Account whose messages belong on the right.
+   *
+   * Returns:
+   * - Immutable presentation records with sender, English time, body and layout information.
+   * &lt;/pre&gt;
+   */
+  static List&lt;MessageView&gt; messageViews(List&lt;Row&gt; rows, String currentUsername) {
+<span class="fc" id="L209">    return rows.stream()</span>
+<span class="fc" id="L210">        .map(</span>
+            row -&gt; {
+<span class="fc" id="L212">              boolean outgoing = row.text(&quot;sender&quot;).equalsIgnoreCase(currentUsername);</span>
+<span class="fc" id="L213">              return new MessageView(</span>
+<span class="fc bfc" id="L214" title="All 2 branches covered.">                  outgoing ? &quot;You&quot; : row.text(&quot;sender&quot;),</span>
+<span class="fc" id="L215">                  TIME.format(Instant.ofEpochSecond(row.number(&quot;created_at&quot;))),</span>
+<span class="fc" id="L216">                  MessagePresentation.conversation(row),</span>
+                  outgoing,
+<span class="fc" id="L218">                  row.is(&quot;kind&quot;, &quot;FORMAL_OFFER&quot;));</span>
+            })
+<span class="fc" id="L220">        .toList();</span>
+  }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,2690 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="zh"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>MarketplaceService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">marketplace</a> &gt; <a href="index.source.html" class="el_package">com.hkust.marketplace</a> &gt; <span class="el_source">MarketplaceService.java</span></div><h1>MarketplaceService.java</h1><pre class="source lang-java linenums">package com.hkust.marketplace;
+
+import static com.hkust.marketplace.Database.*;
+
+import com.google.gson.Gson;
+import com.google.gson.reflect.TypeToken;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.time.*;
+import java.util.*;
+import java.util.concurrent.*;
+
+/** The sole application API: every protected operation verifies session, role and ownership. */
+public final class MarketplaceService implements AutoCloseable {
+<span class="fc" id="L15">  public static final List&lt;String&gt; CATEGORIES =</span>
+<span class="fc" id="L16">      List.of(</span>
+          &quot;Books&quot;,
+          &quot;Electronics&quot;,
+          &quot;Furniture&quot;,
+          &quot;Clothing&quot;,
+          &quot;Sports&quot;,
+          &quot;Stationery&quot;,
+          &quot;Household&quot;,
+          &quot;Other&quot;);
+<span class="fc" id="L25">  public static final List&lt;String&gt; LOCATIONS =</span>
+<span class="fc" id="L26">      List.of(</span>
+          &quot;Academic Concourse&quot;,
+          &quot;Library&quot;,
+          &quot;Atrium&quot;,
+          &quot;LG7&quot;,
+          &quot;Hall I&quot;,
+          &quot;Hall II&quot;,
+          &quot;Hall III&quot;,
+          &quot;Hall IV&quot;,
+          &quot;Hall V&quot;,
+          &quot;Hall VI&quot;,
+          &quot;Hall VII&quot;,
+          &quot;Hall VIII&quot;,
+          &quot;Hall IX&quot;,
+          &quot;Jockey Club Hall&quot;,
+          &quot;Off-campus&quot;);
+<span class="fc" id="L42">  public static final List&lt;String&gt; CONDITIONS = List.of(&quot;NEW&quot;, &quot;LIKE_NEW&quot;, &quot;USED&quot;, &quot;FOR_PARTS&quot;);</span>
+<span class="fc" id="L43">  public static final List&lt;String&gt; LISTING_TYPES = List.of(&quot;SELL&quot;, &quot;LEND&quot;, &quot;GIVEAWAY&quot;);</span>
+<span class="fc" id="L44">  private static final Gson JSON = new Gson();</span>
+  private final Database db;
+  private final Clock clock;
+  private final long minBorrow;
+  private ScheduledExecutorService worker;
+
+  /**
+   * An opaque session handle whose role and validity are always checked in the database.
+   *
+   * @param token the unpredictable authentication token
+   */
+<span class="fc" id="L55">  public record Session(String token) {}</span>
+
+  /**
+   * Editable listing content supplied to the validated save operation.
+   *
+   * @param title the item name
+   * @param category the primary category
+   * @param secondary the optional distinct second category
+   * @param type SELL, LEND or GIVEAWAY
+   * @param condition the predefined item condition
+   * @param description the seller-reviewed item description
+   * @param price the sale amount in integer HKD cents
+   * @param duration the maximum lending duration in seconds
+   * @param location the predefined meet-up location
+   * @param photos ordered Base64 JPG/PNG contents, with the cover first
+   */
+<span class="fc" id="L71">  public record ListingInput(</span>
+      String title,
+      String category,
+      String secondary,
+      String type,
+      String condition,
+      String description,
+      long price,
+      long duration,
+      String location,
+      List&lt;String&gt; photos) {}
+
+  /**
+   * Proposed or accepted monetary and borrowing terms.
+   *
+   * @param price the sale amount in integer HKD cents
+   * @param start the proposed borrowing start as epoch seconds
+   * @param end the proposed borrowing end as epoch seconds
+   */
+<span class="fc" id="L90">  public record Terms(long price, long start, long end) {}</span>
+
+  /**
+   * Open the persisted marketplace and seed its administrator if needed.
+   *
+   * @param path the SQLite database file
+   * @param testMode whether to allow the five-second demonstration borrowing minimum
+   */
+  public MarketplaceService(Path path, boolean testMode) {
+<span class="fc" id="L99">    this(path, Clock.systemUTC(), testMode);</span>
+<span class="fc" id="L100">  }</span>
+
+<span class="fc" id="L102">  MarketplaceService(Path path, Clock clock, boolean testMode) {</span>
+<span class="fc" id="L103">    this.db = new Database(path);</span>
+<span class="fc" id="L104">    this.clock = clock;</span>
+<span class="fc bfc" id="L105" title="All 2 branches covered.">    this.minBorrow = testMode ? 5 : 7200;</span>
+<span class="fc" id="L106">    seedAdmin();</span>
+<span class="fc" id="L107">  }</span>
+
+  private long now() {
+<span class="fc" id="L110">    return clock.instant().getEpochSecond();</span>
+  }
+
+  /**
+   * Return the configured lower borrowing-duration bound.
+   *
+   * @return five seconds in test mode or two hours in normal mode
+   */
+  public long minimumBorrowSeconds() {
+<span class="fc" id="L119">    return minBorrow;</span>
+  }
+
+  /**
+   * Return the minimum maximum-lending period a seller may publish.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - None. Publication must allow at least the configured minimum borrowing time.
+   *
+   * Returns:
+   * - Five seconds in test mode or two hours in normal mode.
+   * &lt;/pre&gt;
+   */
+  public long minimumLendingSeconds() {
+<span class="fc" id="L134">    return minBorrow;</span>
+  }
+
+  private static void require(boolean condition, String message) {
+<span class="fc bfc" id="L138" title="All 2 branches covered.">    if (!condition) throw new IllegalArgumentException(message);</span>
+<span class="fc" id="L139">  }</span>
+
+  private static String text(String value, int max, String name) {
+<span class="fc bfc" id="L142" title="All 2 branches covered.">    require(</span>
+<span class="fc bfc" id="L143" title="All 4 branches covered.">        value != null &amp;&amp; !value.isBlank() &amp;&amp; value.length() &lt;= max,</span>
+        name + &quot; is required (maximum &quot; + max + &quot; characters).&quot;);
+<span class="fc" id="L145">    return value.strip();</span>
+  }
+
+  private static boolean open(Row r) {
+<span class="fc" id="L149">    return List.of(&quot;PENDING&quot;, &quot;COUNTERED&quot;).contains(r.text(&quot;status&quot;));</span>
+  }
+
+  private Row user(Connection c, Session s, String... roles) throws Exception {
+<span class="fc bfc" id="L153" title="All 2 branches covered.">    require(s != null, &quot;Please log in.&quot;);</span>
+<span class="fc" id="L154">    Row u =</span>
+<span class="fc" id="L155">        one(</span>
+            c,
+            &quot;SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires_at&gt;? AND u.status='ACTIVE'&quot;,
+<span class="fc" id="L158">            s.token(),</span>
+<span class="fc" id="L159">            now());</span>
+<span class="fc bfc" id="L160" title="All 2 branches covered.">    require(</span>
+<span class="fc bfc" id="L161" title="All 2 branches covered.">        roles.length == 0 || Arrays.asList(roles).contains(u.text(&quot;role&quot;)),</span>
+        &quot;This role cannot perform that action.&quot;);
+<span class="fc" id="L163">    return u;</span>
+  }
+
+  private Row listing(Connection c, long id) throws Exception {
+<span class="fc" id="L167">    return one(</span>
+        c,
+        &quot;SELECT l.*,u.full_name seller,u.username seller_username,u.status seller_status,u.verified,u.bio,COALESCE((SELECT round(avg(score),2) FROM reviews WHERE seller_id=l.seller_id AND hidden=0),0) rating FROM listings l JOIN users u ON u.id=l.seller_id WHERE l.id=?&quot;,
+<span class="fc" id="L170">        id);</span>
+  }
+
+  private boolean publicListing(Row l) {
+<span class="fc bfc" id="L174" title="All 2 branches covered.">    return l.get(&quot;deleted_at&quot;) == null</span>
+<span class="fc bfc" id="L175" title="All 2 branches covered.">        &amp;&amp; l.is(&quot;seller_status&quot;, &quot;ACTIVE&quot;)</span>
+<span class="fc bfc" id="L176" title="All 2 branches covered.">        &amp;&amp; List.of(&quot;LIVE&quot;, &quot;RESERVED&quot;, &quot;SOLD&quot;, &quot;LENT&quot;, &quot;GIVEN&quot;).contains(l.text(&quot;status&quot;));</span>
+  }
+
+  private void accessible(Connection c, Row u, Row l) throws Exception {
+<span class="fc bfc" id="L180" title="All 2 branches covered.">    if (u.is(&quot;role&quot;, &quot;ADMIN&quot;)</span>
+<span class="pc bpc" id="L181" title="1 of 4 branches missed.">        || (u.is(&quot;role&quot;, &quot;SELLER&quot;) &amp;&amp; u.number(&quot;id&quot;) == l.number(&quot;seller_id&quot;))) return;</span>
+<span class="fc" id="L182">    require(u.is(&quot;role&quot;, &quot;BUYER&quot;), &quot;Listing access denied.&quot;);</span>
+<span class="fc" id="L183">    require(</span>
+<span class="fc bfc" id="L184" title="All 2 branches covered.">        publicListing(l)</span>
+<span class="fc bfc" id="L185" title="All 2 branches covered.">            || scalar(</span>
+                    c,
+                    &quot;SELECT count(*) FROM requests WHERE buyer_id=? AND listing_id=?&quot;,
+<span class="fc" id="L188">                    u.number(&quot;id&quot;),</span>
+<span class="fc" id="L189">                    l.number(&quot;id&quot;))</span>
+                &gt; 0
+<span class="fc bfc" id="L191" title="All 2 branches covered.">            || scalar(</span>
+                    c,
+                    &quot;SELECT count(*) FROM favourites WHERE user_id=? AND listing_id=?&quot;,
+<span class="fc" id="L194">                    u.number(&quot;id&quot;),</span>
+<span class="fc" id="L195">                    l.number(&quot;id&quot;))</span>
+                &gt; 0
+<span class="pc bpc" id="L197" title="1 of 2 branches missed.">            || scalar(</span>
+                    c,
+                    &quot;SELECT count(*) FROM threads WHERE buyer_id=? AND listing_id=?&quot;,
+<span class="fc" id="L200">                    u.number(&quot;id&quot;),</span>
+<span class="fc" id="L201">                    l.number(&quot;id&quot;))</span>
+                &gt; 0,
+        &quot;Listing is private or unavailable.&quot;);
+<span class="fc" id="L204">  }</span>
+
+  private void available(Row l) {
+<span class="fc" id="L207">    require(</span>
+<span class="pc bpc" id="L208" title="2 of 6 branches missed.">        l.is(&quot;status&quot;, &quot;LIVE&quot;) &amp;&amp; l.get(&quot;deleted_at&quot;) == null &amp;&amp; l.is(&quot;seller_status&quot;, &quot;ACTIVE&quot;),</span>
+        &quot;Listing is no longer available.&quot;);
+<span class="fc" id="L210">  }</span>
+
+  private void notify(
+      Connection c, long uid, String category, String message, long ref, boolean urgent)
+      throws Exception {
+<span class="fc" id="L215">    execute(</span>
+        c,
+        &quot;INSERT INTO notifications(user_id,category,message,ref_id,urgent,created_at) VALUES(?,?,?,?,?,?)&quot;,
+<span class="fc" id="L218">        uid,</span>
+        category,
+        message,
+<span class="fc" id="L221">        ref,</span>
+<span class="fc bfc" id="L222" title="All 2 branches covered.">        urgent ? 1 : 0,</span>
+<span class="fc" id="L223">        now());</span>
+<span class="fc" id="L224">  }</span>
+
+  private void admins(Connection c, String category, String message, long ref, boolean urgent)
+      throws Exception {
+<span class="fc bfc" id="L228" title="All 2 branches covered.">    for (Row r : query(c, &quot;SELECT id FROM users WHERE role='ADMIN' AND status='ACTIVE'&quot;))</span>
+<span class="fc" id="L229">      notify(c, r.number(&quot;id&quot;), category, message, ref, urgent);</span>
+<span class="fc" id="L230">  }</span>
+
+  private void audit(Connection c, long actor, String action, long subject, String detail)
+      throws Exception {
+<span class="fc" id="L234">    execute(</span>
+        c,
+        &quot;INSERT INTO audit(actor_id,action,subject_id,details,created_at) VALUES(?,?,?,?,?)&quot;,
+<span class="fc" id="L237">        actor,</span>
+        action,
+<span class="fc" id="L239">        subject,</span>
+        detail,
+<span class="fc" id="L241">        now());</span>
+<span class="fc" id="L242">  }</span>
+
+  private void seedAdmin() {
+<span class="fc" id="L245">    db.transaction(</span>
+        c -&gt; {
+<span class="fc bfc" id="L247" title="All 2 branches covered.">          if (scalar(c, &quot;SELECT count(*) FROM users WHERE role='ADMIN'&quot;) == 0) {</span>
+<span class="fc" id="L248">            long administrator =</span>
+<span class="fc" id="L249">                addUser(c, &quot;admin@ust.hk&quot;, &quot;Administrator&quot;, &quot;AdminDemo!2026&quot;, &quot;ADMIN&quot;, &quot;&quot;, &quot;&quot;, &quot;&quot;);</span>
+<span class="fc" id="L250">            execute(c, &quot;UPDATE users SET admin_level='SUPER_ADMIN' WHERE id=?&quot;, administrator);</span>
+          }
+<span class="fc" id="L252">          return null;</span>
+        });
+<span class="fc" id="L254">  }</span>
+
+  private long addUser(
+      Connection c,
+      String username,
+      String fullName,
+      String password,
+      String role,
+      String residence,
+      String bio,
+      String location)
+      throws Exception {
+<span class="fc" id="L266">    username = text(username, 80, &quot;Username&quot;);</span>
+<span class="fc" id="L267">    require(</span>
+<span class="fc" id="L268">        username.matches(&quot;[A-Za-z0-9@._-]{3,80}&quot;),</span>
+        &quot;Username must be 3-80 ASCII letters, digits, @ . _ or -.&quot;);
+<span class="fc" id="L270">    fullName = text(fullName, 120, &quot;Full name&quot;);</span>
+<span class="fc" id="L271">    Passwords.validate(password);</span>
+<span class="fc" id="L272">    require(</span>
+<span class="fc bfc" id="L273" title="All 2 branches covered.">        scalar(c, &quot;SELECT count(*) FROM users WHERE username=?&quot;, username) == 0,</span>
+        &quot;Username already exists across account types.&quot;);
+<span class="fc" id="L275">    return insert(</span>
+        c,
+        &quot;INSERT INTO users(username,password_hash,full_name,role,residence,bio,location,created_at) VALUES(?,?,?,?,?,?,?,?)&quot;,
+        username,
+<span class="fc" id="L279">        Passwords.hash(password),</span>
+        fullName,
+        role,
+        residence,
+        bio,
+        location,
+<span class="fc" id="L285">        now());</span>
+  }
+
+  /**
+   * Register a buyer or seller with a globally unique username and a salted password hash.
+   *
+   * @param username the case-insensitive account name
+   * @param name the required full name
+   * @param password the password meeting the documented strength rules
+   * @param confirm the matching password confirmation
+   * @param role BUYER or SELLER; public administrator registration is forbidden
+   * @param residence the optional buyer residence or hall; ignored for sellers
+   * @param bio the optional seller biography; ignored for buyers
+   * @param location the optional seller preferred meet-up locations; ignored for buyers
+   * @return the created account ID
+   * @throws IllegalArgumentException if required data, uniqueness or credentials are invalid
+   */
+  public long register(
+      String username,
+      String name,
+      String password,
+      String confirm,
+      String role,
+      String residence,
+      String bio,
+      String location) {
+<span class="fc" id="L311">    require(</span>
+<span class="fc" id="L312">        List.of(&quot;BUYER&quot;, &quot;SELLER&quot;).contains(role),</span>
+        &quot;Public administrator registration is not allowed.&quot;);
+<span class="fc" id="L314">    require(Objects.equals(password, confirm), &quot;Passwords do not match.&quot;);</span>
+<span class="fc" id="L315">    return db.transaction(</span>
+        c -&gt;
+<span class="fc" id="L317">            addUser(</span>
+                c,
+                username,
+                name,
+                password,
+                role,
+<span class="fc bfc" id="L323" title="All 2 branches covered.">                role.equals(&quot;BUYER&quot;) ? residence : &quot;&quot;,</span>
+<span class="fc bfc" id="L324" title="All 2 branches covered.">                role.equals(&quot;SELLER&quot;) ? bio : &quot;&quot;,</span>
+<span class="fc bfc" id="L325" title="All 2 branches covered.">                role.equals(&quot;SELLER&quot;) ? location : &quot;&quot;));</span>
+  }
+
+  /**
+   * Authenticate an active account against its stored role and password hash.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - username: The globally unique, case-insensitive username.
+   * - password: The supplied password, never persisted as plaintext.
+   * - role: The selected portal role, checked against the database.
+   *
+   * Returns:
+   * - An unpredictable, expiring session token for the authenticated account.
+   * &lt;/pre&gt;
+   *
+   * @param username the globally unique account name
+   * @param password the supplied password
+   * @param role the selected portal role
+   * @return the active, expiring session handle
+   * @throws IllegalArgumentException if credentials, account status or role do not match
+   */
+  public Session login(String username, String password, String role) {
+<span class="fc bfc" id="L348" title="All 2 branches covered.">    require(</span>
+<span class="pc bpc" id="L349" title="2 of 6 branches missed.">        username != null &amp;&amp; !username.isBlank() &amp;&amp; password != null &amp;&amp; role != null,</span>
+        &quot;Invalid credentials, role or inactive account.&quot;);
+<span class="fc" id="L351">    return db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L353">          List&lt;Row&gt; rows = query(c, &quot;SELECT * FROM users WHERE username=?&quot;, username.strip());</span>
+<span class="fc bfc" id="L354" title="All 2 branches covered.">          require(!rows.isEmpty(), &quot;Invalid credentials, role or inactive account.&quot;);</span>
+<span class="fc" id="L355">          Row u = rows.getFirst();</span>
+<span class="fc" id="L356">          require(</span>
+<span class="fc bfc" id="L357" title="All 2 branches covered.">              u.is(&quot;status&quot;, &quot;ACTIVE&quot;)</span>
+<span class="fc bfc" id="L358" title="All 2 branches covered.">                  &amp;&amp; u.is(&quot;role&quot;, role)</span>
+<span class="fc bfc" id="L359" title="All 2 branches covered.">                  &amp;&amp; Passwords.matches(password, u.text(&quot;password_hash&quot;)),</span>
+              &quot;Invalid credentials, role or inactive account.&quot;);
+<span class="fc" id="L361">          String token = UUID.randomUUID().toString() + UUID.randomUUID();</span>
+<span class="fc" id="L362">          execute(c, &quot;INSERT INTO sessions VALUES(?,?,?)&quot;, token, u.number(&quot;id&quot;), now() + 28800);</span>
+<span class="fc" id="L363">          execute(c, &quot;UPDATE users SET last_login=? WHERE id=?&quot;, now(), u.number(&quot;id&quot;));</span>
+<span class="fc" id="L364">          return new Session(token);</span>
+        });
+  }
+
+  /**
+   * Revoke the supplied session without affecting other accounts.
+   *
+   * @param s the session to revoke, or null when already signed out
+   */
+  public void logout(Session s) {
+<span class="fc bfc" id="L374" title="All 2 branches covered.">    if (s != null)</span>
+<span class="fc" id="L375">      db.transaction(</span>
+          c -&gt; {
+<span class="fc" id="L377">            execute(c, &quot;DELETE FROM sessions WHERE token=?&quot;, s.token());</span>
+<span class="fc" id="L378">            return null;</span>
+          });
+<span class="fc" id="L380">  }</span>
+
+  /**
+   * Read the authenticated account's profile without exposing its password hash.
+   *
+   * @param s the active account session
+   * @return the account profile projection
+   */
+  public Row profile(Session s) {
+<span class="fc" id="L389">    return db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L391">          Row u = user(c, s);</span>
+<span class="fc" id="L392">          u.remove(&quot;password_hash&quot;);</span>
+<span class="fc" id="L393">          return u;</span>
+        });
+  }
+
+  /**
+   * Re-authenticate and atomically save permitted profile fields or a new password.
+   * Fields outside the current account's role are left unchanged.
+   *
+   * @param s the active account session
+   * @param current the current password required to authorize any profile change
+   * @param fullName the nonblank updated full name
+   * @param residence the updated buyer residence or hall
+   * @param bio the updated seller biography
+   * @param location the updated seller preferred meet-up locations
+   * @param avatar Base64 JPG/PNG contents, or an empty string to remove the picture
+   * @param password the new password, or an empty string to retain the existing password
+   * @param confirm the matching new-password confirmation
+   * @throws IllegalArgumentException if re-authentication or field validation fails
+   */
+  public void updateProfile(
+      Session s,
+      String current,
+      String fullName,
+      String residence,
+      String bio,
+      String location,
+      String avatar,
+      String password,
+      String confirm) {
+<span class="fc" id="L422">    db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L424">          Row u = user(c, s);</span>
+<span class="fc" id="L425">          require(</span>
+<span class="fc" id="L426">              Passwords.matches(current, u.text(&quot;password_hash&quot;)),</span>
+              &quot;Current password is incorrect.&quot;);
+<span class="fc" id="L428">          text(fullName, 120, &quot;Full name&quot;);</span>
+<span class="fc" id="L429">          require(</span>
+<span class="pc bpc" id="L430" title="2 of 6 branches missed.">              bio.length() &lt;= 2000 &amp;&amp; residence.length() &lt;= 200 &amp;&amp; location.length() &lt;= 500,</span>
+              &quot;Profile fields are too long.&quot;);
+<span class="pc bpc" id="L432" title="1 of 2 branches missed.">          if (!avatar.isBlank()) Photos.validate(avatar);</span>
+<span class="fc bfc" id="L433" title="All 2 branches covered.">          if (!password.isEmpty()) {</span>
+<span class="fc" id="L434">            require(password.equals(confirm), &quot;Passwords do not match.&quot;);</span>
+<span class="fc" id="L435">            Passwords.validate(password);</span>
+          }
+<span class="fc" id="L437">          execute(</span>
+              c,
+              &quot;UPDATE users SET full_name=?,residence=?,bio=?,location=?,avatar=? WHERE id=?&quot;,
+<span class="fc" id="L440">              fullName.strip(),</span>
+<span class="fc bfc" id="L441" title="All 2 branches covered.">              u.is(&quot;role&quot;, &quot;BUYER&quot;) ? residence : u.text(&quot;residence&quot;),</span>
+<span class="fc bfc" id="L442" title="All 2 branches covered.">              u.is(&quot;role&quot;, &quot;SELLER&quot;) ? bio : u.text(&quot;bio&quot;),</span>
+<span class="fc bfc" id="L443" title="All 2 branches covered.">              u.is(&quot;role&quot;, &quot;SELLER&quot;) ? location : u.text(&quot;location&quot;),</span>
+              avatar,
+<span class="fc" id="L445">              u.number(&quot;id&quot;));</span>
+<span class="fc bfc" id="L446" title="All 2 branches covered.">          if (!password.isEmpty()) {</span>
+<span class="fc" id="L447">            execute(</span>
+                c,
+                &quot;UPDATE users SET password_hash=? WHERE id=?&quot;,
+<span class="fc" id="L450">                Passwords.hash(password),</span>
+<span class="fc" id="L451">                u.number(&quot;id&quot;));</span>
+<span class="fc" id="L452">            execute(c, &quot;DELETE FROM sessions WHERE user_id=?&quot;, u.number(&quot;id&quot;));</span>
+          }
+<span class="fc" id="L454">          audit(c, u.number(&quot;id&quot;), &quot;PROFILE_UPDATED&quot;, u.number(&quot;id&quot;), &quot;Profile saved&quot;);</span>
+<span class="fc" id="L455">          return null;</span>
+        });
+<span class="fc" id="L457">  }</span>
+
+  /**
+   * Save or submit a validated listing while protecting existing transaction identities.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - session: The active seller or administrator session.
+   * - id: Existing listing ID, or zero for a new listing.
+   * - sellerId: Actual seller for a new administrative submission.
+   * - input: Editable content and ordered photos (first photo is the cover).
+   * - submit: Whether to submit a draft for moderation.
+   * - revision: Version observed by the editor, preventing stale overwrites.
+   *
+   * Returns:
+   * - The saved listing ID.
+   * &lt;/pre&gt;
+   *
+   * @param session the active seller or administrator session
+   * @param id the existing listing ID, or zero to create a listing
+   * @param sellerId the actual seller for a new administrator-created listing
+   * @param input the editable content and ordered photo data
+   * @param submit whether to submit a draft to the pending-review queue
+   * @param revision the listing version observed by the editor
+   * @return the persisted listing ID
+   * @throws IllegalArgumentException if ownership, state, revision or content is invalid
+   */
+  public long saveListing(
+      Session session, long id, long sellerId, ListingInput input, boolean submit, long revision) {
+<span class="fc" id="L486">    return db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L488">          long owner = sellerId;</span>
+<span class="fc" id="L489">          Row u = user(c, session, &quot;SELLER&quot;, &quot;ADMIN&quot;);</span>
+<span class="fc bfc" id="L490" title="All 2 branches covered.">          Row before = id == 0 ? new Row() : listing(c, id);</span>
+<span class="fc bfc" id="L491" title="All 2 branches covered.">          if (id &gt; 0) {</span>
+<span class="fc bfc" id="L492" title="All 2 branches covered.">            require(before.number(&quot;revision&quot;) == revision, &quot;Listing changed; reopen the editor.&quot;);</span>
+<span class="fc" id="L493">            require(</span>
+<span class="pc bpc" id="L494" title="1 of 4 branches missed.">                u.is(&quot;role&quot;, &quot;ADMIN&quot;) || before.number(&quot;seller_id&quot;) == u.number(&quot;id&quot;),</span>
+                &quot;Not your listing.&quot;);
+<span class="fc bfc" id="L496" title="All 2 branches covered.">            if (!u.is(&quot;role&quot;, &quot;ADMIN&quot;))</span>
+<span class="fc" id="L497">              require(</span>
+<span class="pc bpc" id="L498" title="1 of 2 branches missed.">                  before.get(&quot;deleted_at&quot;) == null</span>
+<span class="pc bpc" id="L499" title="1 of 2 branches missed.">                      &amp;&amp; List.of(&quot;DRAFT&quot;, &quot;PENDING&quot;, &quot;LIVE&quot;).contains(before.text(&quot;status&quot;)),</span>
+                  &quot;Only draft, pending or available live listings can be edited.&quot;);
+<span class="fc" id="L501">            require(</span>
+<span class="fc bfc" id="L502" title="All 4 branches covered.">                before.is(&quot;type&quot;, input.type()) || before.is(&quot;status&quot;, &quot;DRAFT&quot;),</span>
+                &quot;Listing type is immutable after submission; only a draft can change type.&quot;);
+<span class="fc" id="L504">            owner = before.number(&quot;seller_id&quot;);</span>
+<span class="fc bfc" id="L505" title="All 2 branches covered.">          } else if (u.is(&quot;role&quot;, &quot;SELLER&quot;)) owner = u.number(&quot;id&quot;);</span>
+<span class="fc" id="L506">          Row seller = one(c, &quot;SELECT * FROM users WHERE id=? AND role='SELLER'&quot;, owner);</span>
+<span class="fc bfc" id="L507" title="All 2 branches covered.">          if (id == 0) require(seller.is(&quot;status&quot;, &quot;ACTIVE&quot;), &quot;Seller is inactive.&quot;);</span>
+<span class="fc bfc" id="L508" title="All 8 branches covered.">          boolean draft = id == 0 ? !submit : before.is(&quot;status&quot;, &quot;DRAFT&quot;) &amp;&amp; !submit;</span>
+<span class="fc bfc" id="L509" title="All 2 branches covered.">          validateListing(input, !draft);</span>
+          String status =
+<span class="fc bfc" id="L511" title="All 2 branches covered.">              draft</span>
+<span class="fc" id="L512">                  ? &quot;DRAFT&quot;</span>
+<span class="fc bfc" id="L513" title="All 4 branches covered.">                  : id == 0 || before.is(&quot;status&quot;, &quot;DRAFT&quot;) ? &quot;PENDING&quot; : before.text(&quot;status&quot;);</span>
+<span class="pc bpc" id="L514" title="1 of 6 branches missed.">          if (id &gt; 0 &amp;&amp; before.is(&quot;status&quot;, &quot;LIVE&quot;) &amp;&amp; !u.is(&quot;role&quot;, &quot;ADMIN&quot;)) {</span>
+<span class="fc" id="L515">            status = &quot;PENDING&quot;;</span>
+<span class="fc" id="L516">            cancelRequests(c, id, &quot;Listing changed and requires review.&quot;);</span>
+          }
+<span class="fc" id="L518">          long result = id;</span>
+<span class="fc bfc" id="L519" title="All 2 branches covered.">          if (id == 0)</span>
+<span class="fc" id="L520">            result =</span>
+<span class="fc" id="L521">                insert(</span>
+                    c,
+                    &quot;INSERT INTO listings(seller_id,title,category,secondary_category,type,item_condition,description,price_cents,duration_seconds,location,photos,status,created_at,updated_at,submitted_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)&quot;,
+<span class="fc" id="L524">                    owner,</span>
+<span class="fc" id="L525">                    input.title(),</span>
+<span class="fc" id="L526">                    input.category(),</span>
+<span class="fc" id="L527">                    input.secondary(),</span>
+<span class="fc" id="L528">                    input.type(),</span>
+<span class="fc" id="L529">                    input.condition(),</span>
+<span class="fc" id="L530">                    input.description(),</span>
+<span class="fc" id="L531">                    input.price(),</span>
+<span class="fc" id="L532">                    input.duration(),</span>
+<span class="fc" id="L533">                    input.location(),</span>
+<span class="fc" id="L534">                    JSON.toJson(input.photos()),</span>
+                    status,
+<span class="fc" id="L536">                    now(),</span>
+<span class="fc" id="L537">                    now(),</span>
+<span class="fc bfc" id="L538" title="All 2 branches covered.">                    draft ? null : now());</span>
+          else
+<span class="fc" id="L540">            execute(</span>
+                c,
+                &quot;UPDATE listings SET title=?,category=?,secondary_category=?,type=?,item_condition=?,description=?,price_cents=?,duration_seconds=?,location=?,photos=?,status=?,updated_at=?,submitted_at=CASE WHEN ?='PENDING' THEN ? ELSE submitted_at END,revision=revision+1 WHERE id=?&quot;,
+<span class="fc" id="L543">                input.title(),</span>
+<span class="fc" id="L544">                input.category(),</span>
+<span class="fc" id="L545">                input.secondary(),</span>
+<span class="fc" id="L546">                input.type(),</span>
+<span class="fc" id="L547">                input.condition(),</span>
+<span class="fc" id="L548">                input.description(),</span>
+<span class="fc" id="L549">                input.price(),</span>
+<span class="fc" id="L550">                input.duration(),</span>
+<span class="fc" id="L551">                input.location(),</span>
+<span class="fc" id="L552">                JSON.toJson(input.photos()),</span>
+                status,
+<span class="fc" id="L554">                now(),</span>
+                status,
+<span class="fc" id="L556">                now(),</span>
+<span class="fc" id="L557">                id);</span>
+<span class="fc" id="L558">          version(c, u.number(&quot;id&quot;), result, before);</span>
+<span class="pc bpc" id="L559" title="1 of 4 branches missed.">          if (status.equals(&quot;PENDING&quot;) &amp;&amp; !before.is(&quot;status&quot;, &quot;PENDING&quot;))</span>
+<span class="fc" id="L560">            admins(c, &quot;LISTING_SUBMITTED&quot;, input.title() + &quot; awaits review&quot;, result, false);</span>
+<span class="fc" id="L561">          return result;</span>
+        });
+  }
+
+  private void validateListing(ListingInput i, boolean full) {
+<span class="fc" id="L566">    require(LISTING_TYPES.contains(i.type()), &quot;Select listing type.&quot;);</span>
+<span class="fc" id="L567">    require(</span>
+<span class="fc bfc" id="L568" title="All 4 branches covered.">        i.title().length() &lt;= 160 &amp;&amp; i.description().length() &lt;= 5000,</span>
+        &quot;Title/description too long.&quot;);
+<span class="fc bfc" id="L570" title="All 2 branches covered.">    require(i.photos().size() &lt;= 6, &quot;Maximum six photos.&quot;);</span>
+<span class="fc" id="L571">    i.photos().forEach(Photos::validate);</span>
+<span class="fc bfc" id="L572" title="All 2 branches covered.">    if (!full) return;</span>
+<span class="fc" id="L573">    text(i.title(), 160, &quot;Title&quot;);</span>
+<span class="fc" id="L574">    text(i.description(), 5000, &quot;Description&quot;);</span>
+<span class="fc" id="L575">    require(CATEGORIES.contains(i.category()), &quot;Invalid category.&quot;);</span>
+<span class="fc" id="L576">    require(</span>
+<span class="fc bfc" id="L577" title="All 2 branches covered.">        i.secondary().isBlank()</span>
+<span class="pc bpc" id="L578" title="1 of 4 branches missed.">            || CATEGORIES.contains(i.secondary()) &amp;&amp; !i.secondary().equals(i.category()),</span>
+        &quot;Secondary category must differ from primary.&quot;);
+<span class="fc" id="L580">    require(</span>
+<span class="fc bfc" id="L581" title="All 4 branches covered.">        CONDITIONS.contains(i.condition()) &amp;&amp; LOCATIONS.contains(i.location()),</span>
+        &quot;Select a valid condition and location.&quot;);
+<span class="fc bfc" id="L583" title="All 2 branches covered.">    if (i.type().equals(&quot;SELL&quot;))</span>
+<span class="fc bfc" id="L584" title="All 4 branches covered.">      require(i.price() &gt;= 0 &amp;&amp; i.price() &lt;= 100_000_000, &quot;Price must be HK$0 to HK$1,000,000.&quot;);</span>
+<span class="fc bfc" id="L585" title="All 2 branches covered.">    if (i.type().equals(&quot;LEND&quot;))</span>
+<span class="fc" id="L586">      require(</span>
+<span class="fc bfc" id="L587" title="All 4 branches covered.">          i.duration() &gt;= minimumLendingSeconds() &amp;&amp; i.duration() &lt;= 2592000,</span>
+          &quot;Maximum lending duration must be at least &quot;
+<span class="fc" id="L589">              + minimumLendingSeconds()</span>
+              + &quot; seconds and at most 30 days.&quot;);
+<span class="fc bfc" id="L591" title="All 2 branches covered.">    require(!i.photos().isEmpty(), &quot;Add at least one JPG/PNG photo before submitting a listing.&quot;);</span>
+<span class="fc" id="L592">  }</span>
+
+  static ListingInput input(Row r) {
+<span class="fc" id="L595">    return new ListingInput(</span>
+<span class="fc" id="L596">        r.text(&quot;title&quot;),</span>
+<span class="fc" id="L597">        r.text(&quot;category&quot;),</span>
+<span class="fc" id="L598">        r.text(&quot;secondary_category&quot;),</span>
+<span class="fc" id="L599">        r.text(&quot;type&quot;),</span>
+<span class="fc" id="L600">        r.text(&quot;item_condition&quot;),</span>
+<span class="fc" id="L601">        r.text(&quot;description&quot;),</span>
+<span class="fc" id="L602">        r.number(&quot;price_cents&quot;),</span>
+<span class="fc" id="L603">        r.number(&quot;duration_seconds&quot;),</span>
+<span class="fc" id="L604">        r.text(&quot;location&quot;),</span>
+<span class="fc" id="L605">        photos(r));</span>
+  }
+
+  public static List&lt;String&gt; photos(Row row) {
+<span class="fc" id="L609">    return JSON.fromJson(</span>
+<span class="fc bfc" id="L610" title="All 2 branches covered.">        row.text(&quot;photos&quot;).isBlank() ? &quot;[]&quot; : row.text(&quot;photos&quot;),</span>
+<span class="fc" id="L611">        new TypeToken&lt;List&lt;String&gt;&gt;() {}.getType());</span>
+  }
+
+  private void version(Connection c, long actor, long id, Row before) throws Exception {
+<span class="fc" id="L615">    Row after = listing(c, id);</span>
+<span class="fc" id="L616">    Row old = new Row();</span>
+<span class="fc" id="L617">    old.putAll(before);</span>
+<span class="fc bfc" id="L618" title="All 2 branches covered.">    old.put(&quot;photos&quot;, &quot;[&quot; + (before.isEmpty() ? 0 : photos(before).size()) + &quot; photos]&quot;);</span>
+<span class="fc" id="L619">    after.put(&quot;photos&quot;, &quot;[&quot; + photos(after).size() + &quot; photos]&quot;);</span>
+<span class="fc" id="L620">    execute(</span>
+        c,
+        &quot;INSERT INTO versions(listing_id,actor_id,before_json,after_json,created_at) VALUES(?,?,?,?,?)&quot;,
+<span class="fc" id="L623">        id,</span>
+<span class="fc" id="L624">        actor,</span>
+<span class="fc" id="L625">        JSON.toJson(old),</span>
+<span class="fc" id="L626">        JSON.toJson(after),</span>
+<span class="fc" id="L627">        now());</span>
+<span class="fc" id="L628">  }</span>
+
+  /**
+   * Read listings visible to the signed-in role before applying screen filters.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - s: The active account session.
+   * - scope: The requested view, such as pending submissions, favourites or following.
+   *
+   * Returns:
+   * - Listing projections scoped to the role; sellers only see their own nondeleted records.
+   * &lt;/pre&gt;
+   */
+  public List&lt;Row&gt; listings(Session s, String scope) {
+<span class="fc" id="L643">    return listings(s, scope, null);</span>
+  }
+
+<span class="fc" id="L646">  enum ListingSearchField {</span>
+<span class="fc" id="L647">    TITLE_OR_SELLER,</span>
+<span class="fc" id="L648">    TITLE,</span>
+<span class="fc" id="L649">    SELLER</span>
+  }
+
+  record BrowseFilters(
+      ListingSearchField field,
+      String term,
+      String category,
+      String type,
+      String condition,
+      String location,
+      Long minPrice,
+      Long maxPrice) {
+<span class="fc" id="L661">    BrowseFilters {</span>
+<span class="fc" id="L662">      term = term.strip().toLowerCase(Locale.ROOT);</span>
+<span class="fc bfc" id="L663" title="All 2 branches covered.">      require(</span>
+<span class="pc bpc" id="L664" title="1 of 4 branches missed.">          (minPrice == null || minPrice &gt;= 0)</span>
+<span class="pc bpc" id="L665" title="4 of 6 branches missed.">              &amp;&amp; (maxPrice == null || maxPrice &gt;= 0 &amp;&amp; (minPrice == null || maxPrice &gt;= minPrice)),</span>
+          &quot;Invalid price range.&quot;);
+<span class="fc" id="L667">    }</span>
+
+    boolean matches(Row listing) {
+<span class="fc" id="L670">      String title = listing.text(&quot;title&quot;).toLowerCase(Locale.ROOT);</span>
+<span class="fc" id="L671">      String seller =</span>
+<span class="fc" id="L672">          (listing.text(&quot;seller&quot;) + &quot; &quot; + listing.text(&quot;seller_username&quot;)).toLowerCase(Locale.ROOT);</span>
+<span class="fc" id="L673">      boolean searchMatches =</span>
+<span class="fc bfc" id="L674" title="All 3 branches covered.">          switch (field) {</span>
+<span class="pc bpc" id="L675" title="1 of 4 branches missed.">            case TITLE_OR_SELLER -&gt; title.contains(term) || seller.contains(term);</span>
+<span class="fc" id="L676">            case TITLE -&gt; title.contains(term);</span>
+<span class="fc" id="L677">            case SELLER -&gt; seller.contains(term);</span>
+          };
+<span class="pc bpc" id="L679" title="1 of 4 branches missed.">      return searchMatches</span>
+          &amp;&amp; (category == null
+<span class="nc bnc" id="L681" title="All 2 branches missed.">              || listing.is(&quot;category&quot;, category)</span>
+<span class="pc bpc" id="L682" title="3 of 4 branches missed.">              || listing.is(&quot;secondary_category&quot;, category))</span>
+<span class="pc bpc" id="L683" title="3 of 4 branches missed.">          &amp;&amp; (type == null || listing.is(&quot;type&quot;, type))</span>
+<span class="pc bpc" id="L684" title="3 of 4 branches missed.">          &amp;&amp; (condition == null || listing.is(&quot;item_condition&quot;, condition))</span>
+<span class="pc bpc" id="L685" title="2 of 6 branches missed.">          &amp;&amp; (location == null || listing.is(&quot;location&quot;, location))</span>
+          &amp;&amp; ((minPrice == null &amp;&amp; maxPrice == null)
+<span class="fc bfc" id="L687" title="All 4 branches covered.">              || listing.is(&quot;type&quot;, &quot;SELL&quot;)</span>
+<span class="fc bfc" id="L688" title="All 4 branches covered.">                  &amp;&amp; (minPrice == null || listing.number(&quot;price_cents&quot;) &gt;= minPrice)</span>
+<span class="fc bfc" id="L689" title="All 2 branches covered.">                  &amp;&amp; (maxPrice == null || listing.number(&quot;price_cents&quot;) &lt;= maxPrice));</span>
+    }
+  }
+
+  /**
+   * Search the buyer's accessible listing scope and apply each selected filter.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - session: The authenticated buyer session.
+   * - scope: A listing feed, such as the marketplace, favourites or following.
+   * - filters: The selected fields and optional price bounds, in HKD cents.
+   *
+   * Returns:
+   * - Matching listings in feed order. Price bounds match only sale listings.
+   * &lt;/pre&gt;
+   */
+  List&lt;Row&gt; browseListings(Session session, String scope, BrowseFilters filters) {
+<span class="fc" id="L707">    return listings(session, scope, Objects.requireNonNull(filters));</span>
+  }
+
+  private List&lt;Row&gt; listings(Session s, String scope, BrowseFilters filters) {
+<span class="fc" id="L711">    return db.transaction(</span>
+        c -&gt; {
+<span class="fc bfc" id="L713" title="All 2 branches covered.">          Row u = filters == null ? user(c, s) : user(c, s, &quot;BUYER&quot;);</span>
+<span class="fc" id="L714">          String sql =</span>
+              &quot;SELECT l.*,u.full_name seller,u.username seller_username,u.status seller_status,u.verified,COALESCE((SELECT round(avg(score),2) FROM reviews WHERE seller_id=l.seller_id AND hidden=0),0) rating,(SELECT count(*) FROM requests WHERE listing_id=l.id) popularity FROM listings l JOIN users u ON u.id=l.seller_id&quot;;
+<span class="fc" id="L716">          List&lt;Row&gt; all = query(c, sql + &quot; ORDER BY popularity DESC,l.created_at DESC&quot;);</span>
+<span class="fc" id="L717">          List&lt;Row&gt; result = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L718" title="All 2 branches covered.">          for (Row l : all) {</span>
+<span class="fc bfc" id="L719" title="All 4 branches covered.">            if (filters != null &amp;&amp; !filters.matches(l)) continue;</span>
+            boolean include;
+<span class="fc bfc" id="L721" title="All 2 branches covered.">            if (u.is(&quot;role&quot;, &quot;ADMIN&quot;))</span>
+<span class="pc bpc" id="L722" title="1 of 4 branches missed.">              include = !scope.equals(&quot;pending&quot;) || l.is(&quot;status&quot;, &quot;PENDING&quot;);</span>
+<span class="fc bfc" id="L723" title="All 2 branches covered.">            else if (u.is(&quot;role&quot;, &quot;SELLER&quot;))</span>
+<span class="pc bpc" id="L724" title="2 of 4 branches missed.">              include = l.number(&quot;seller_id&quot;) == u.number(&quot;id&quot;) &amp;&amp; l.get(&quot;deleted_at&quot;) == null;</span>
+<span class="fc bfc" id="L725" title="All 2 branches covered.">            else if (scope.equals(&quot;favourites&quot;))</span>
+<span class="fc" id="L726">              include =</span>
+<span class="fc bfc" id="L727" title="All 2 branches covered.">                  scalar(</span>
+                          c,
+                          &quot;SELECT count(*) FROM favourites WHERE user_id=? AND listing_id=?&quot;,
+<span class="fc" id="L730">                          u.number(&quot;id&quot;),</span>
+<span class="fc" id="L731">                          l.number(&quot;id&quot;))</span>
+                      &gt; 0;
+            else
+<span class="fc" id="L734">              include =</span>
+<span class="fc bfc" id="L735" title="All 2 branches covered.">                  publicListing(l)</span>
+<span class="fc bfc" id="L736" title="All 2 branches covered.">                      &amp;&amp; (!scope.equals(&quot;following&quot;)</span>
+<span class="fc bfc" id="L737" title="All 2 branches covered.">                          || scalar(</span>
+                                  c,
+                                  &quot;SELECT count(*) FROM follows WHERE user_id=? AND seller_id=?&quot;,
+<span class="fc" id="L740">                                  u.number(&quot;id&quot;),</span>
+<span class="fc" id="L741">                                  l.number(&quot;seller_id&quot;))</span>
+                              &gt; 0)
+<span class="fc bfc" id="L743" title="All 2 branches covered.">                      &amp;&amp; (!scope.equals(&quot;bookmarks&quot;)</span>
+<span class="pc bpc" id="L744" title="1 of 2 branches missed.">                          || scalar(</span>
+                                  c,
+                                  &quot;SELECT count(*) FROM bookmarks WHERE user_id=? AND category IN (?,?)&quot;,
+<span class="fc" id="L747">                                  u.number(&quot;id&quot;),</span>
+<span class="fc" id="L748">                                  l.text(&quot;category&quot;),</span>
+<span class="fc" id="L749">                                  l.text(&quot;secondary_category&quot;))</span>
+                              &gt; 0);
+<span class="fc bfc" id="L751" title="All 2 branches covered.">            if (include) {</span>
+<span class="fc" id="L752">              result.add(l);</span>
+            }
+<span class="fc" id="L754">          }</span>
+<span class="fc bfc" id="L755" title="All 2 branches covered.">          if (u.is(&quot;role&quot;, &quot;SELLER&quot;))</span>
+<span class="fc bfc" id="L756" title="All 2 branches covered.">            result.sort(Comparator.comparing((Row row) -&gt; !row.is(&quot;status&quot;, &quot;PENDING&quot;)));</span>
+<span class="fc" id="L757">          return result;</span>
+        });
+  }
+
+  /**
+   * Read an authorized listing and count an actual buyer detail visit.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - s: The active account session.
+   * - id: The listing to inspect.
+   * - opened: True for a full buyer detail visit; false for a preview or internal read.
+   *
+   * Returns:
+   * - The listing, including its current seller rating and view count.
+   * &lt;/pre&gt;
+   */
+  public Row detail(Session s, long id, boolean opened) {
+<span class="fc" id="L775">    return db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L777">          Row u = user(c, s), l = listing(c, id);</span>
+<span class="fc" id="L778">          accessible(c, u, l);</span>
+<span class="fc bfc" id="L779" title="All 4 branches covered.">          if (opened &amp;&amp; u.is(&quot;role&quot;, &quot;BUYER&quot;)) {</span>
+<span class="fc" id="L780">            execute(c, &quot;UPDATE listings SET view_count=view_count+1 WHERE id=?&quot;, id);</span>
+<span class="fc" id="L781">            execute(</span>
+                c,
+                &quot;INSERT INTO views(listing_id,buyer_id,created_at) VALUES(?,?,?)&quot;,
+<span class="fc" id="L784">                id,</span>
+<span class="fc" id="L785">                u.number(&quot;id&quot;),</span>
+<span class="fc" id="L786">                now());</span>
+<span class="fc" id="L787">            l.put(&quot;view_count&quot;, l.number(&quot;view_count&quot;) + 1);</span>
+          }
+<span class="fc" id="L789">          return l;</span>
+        });
+  }
+
+  /**
+   * Read the stored history of a listing for administrator inspection.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - s: The active administrator session.
+   * - id: The listing whose history is requested.
+   *
+   * Returns:
+   * - Version records from newest to oldest, including before and after values.
+   * &lt;/pre&gt;
+   */
+  public List&lt;Row&gt; versions(Session s, long id) {
+<span class="fc" id="L806">    return db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L808">          user(c, s, &quot;ADMIN&quot;);</span>
+<span class="fc" id="L809">          return query(c, &quot;SELECT * FROM versions WHERE listing_id=? ORDER BY id DESC&quot;, id);</span>
+        });
+  }
+
+  /**
+   * Approve or reject an unchanged pending submission and notify the affected users.
+   *
+   * @param s the active administrator session
+   * @param id the pending listing ID
+   * @param approve true to approve, or false to reject
+   * @param reason the required written reason for rejection
+   * @param revision the submission version the administrator reviewed
+   * @throws IllegalArgumentException if authorization, pending state or validation fails
+   */
+  public void moderate(Session s, long id, boolean approve, String reason, long revision) {
+<span class="fc" id="L824">    db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L826">          Row u = user(c, s, &quot;ADMIN&quot;), l = listing(c, id);</span>
+<span class="fc" id="L827">          require(</span>
+<span class="fc bfc" id="L828" title="All 4 branches covered.">              l.is(&quot;status&quot;, &quot;PENDING&quot;) &amp;&amp; l.number(&quot;revision&quot;) == revision,</span>
+              &quot;Submission changed or is no longer pending.&quot;);
+<span class="fc bfc" id="L830" title="All 2 branches covered.">          if (approve) {</span>
+<span class="fc" id="L831">            validateListing(input(l), true);</span>
+<span class="fc" id="L832">            require(</span>
+<span class="pc bpc" id="L833" title="1 of 4 branches missed.">                l.is(&quot;seller_status&quot;, &quot;ACTIVE&quot;) &amp;&amp; l.get(&quot;deleted_at&quot;) == null,</span>
+                &quot;Seller/listing unavailable.&quot;);
+<span class="fc" id="L835">          } else text(reason, 1000, &quot;Rejection reason&quot;);</span>
+<span class="fc" id="L836">          execute(</span>
+              c,
+              &quot;UPDATE listings SET status=?,reason=?,posted_at=CASE WHEN ?=1 THEN coalesce(posted_at,?) ELSE posted_at END,revision=revision+1,updated_at=? WHERE id=?&quot;,
+<span class="fc bfc" id="L839" title="All 2 branches covered.">              approve ? &quot;LIVE&quot; : &quot;REJECTED&quot;,</span>
+<span class="fc bfc" id="L840" title="All 2 branches covered.">              approve ? &quot;&quot; : reason,</span>
+<span class="fc bfc" id="L841" title="All 2 branches covered.">              approve ? 1 : 0,</span>
+<span class="fc" id="L842">              now(),</span>
+<span class="fc" id="L843">              now(),</span>
+<span class="fc" id="L844">              id);</span>
+<span class="fc" id="L845">          notify(</span>
+              c,
+<span class="fc" id="L847">              l.number(&quot;seller_id&quot;),</span>
+<span class="fc bfc" id="L848" title="All 2 branches covered.">              approve ? &quot;LISTING_APPROVED&quot; : &quot;LISTING_REJECTED&quot;,</span>
+<span class="fc bfc" id="L849" title="All 4 branches covered.">              l.text(&quot;title&quot;) + &quot;: &quot; + (approve ? &quot;approved&quot; : reason),</span>
+              id,
+              !approve);
+<span class="pc bpc" id="L852" title="1 of 4 branches missed.">          if (approve &amp;&amp; l.get(&quot;posted_at&quot;) == null)</span>
+            for (Row f :
+<span class="fc bfc" id="L854" title="All 2 branches covered.">                query(c, &quot;SELECT user_id FROM follows WHERE seller_id=?&quot;, l.number(&quot;seller_id&quot;)))</span>
+<span class="fc" id="L855">              notify(</span>
+                  c,
+<span class="fc" id="L857">                  f.number(&quot;user_id&quot;),</span>
+                  &quot;FOLLOWED_SELLER_LISTING&quot;,
+<span class="fc" id="L859">                  l.text(&quot;seller&quot;) + &quot; posted &quot; + l.text(&quot;title&quot;),</span>
+                  id,
+                  false);
+<span class="fc" id="L862">          version(c, u.number(&quot;id&quot;), id, l);</span>
+<span class="fc bfc" id="L863" title="All 2 branches covered.">          audit(c, u.number(&quot;id&quot;), approve ? &quot;APPROVE&quot; : &quot;REJECT&quot;, id, reason);</span>
+<span class="fc" id="L864">          return null;</span>
+        });
+<span class="fc" id="L866">  }</span>
+
+  public void removeListing(Session s, long id, String reason, boolean deleted) {
+<span class="fc" id="L869">    db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L871">          Row u = user(c, s, &quot;SELLER&quot;, &quot;ADMIN&quot;), l = listing(c, id);</span>
+<span class="fc bfc" id="L872" title="All 2 branches covered.">          if (u.is(&quot;role&quot;, &quot;SELLER&quot;))</span>
+<span class="fc" id="L873">            require(</span>
+<span class="pc bpc" id="L874" title="1 of 2 branches missed.">                l.number(&quot;seller_id&quot;) == u.number(&quot;id&quot;)</span>
+<span class="pc bpc" id="L875" title="1 of 2 branches missed.">                    &amp;&amp; l.get(&quot;deleted_at&quot;) == null</span>
+<span class="fc bfc" id="L876" title="All 2 branches covered.">                    &amp;&amp; List.of(&quot;DRAFT&quot;, &quot;PENDING&quot;, &quot;LIVE&quot;).contains(l.text(&quot;status&quot;)),</span>
+                &quot;Listing cannot be deleted in its current state.&quot;);
+<span class="fc" id="L878">          remove(c, u.number(&quot;id&quot;), l, text(reason, 1000, &quot;Removal reason&quot;), deleted);</span>
+<span class="fc" id="L879">          return null;</span>
+        });
+<span class="fc" id="L881">  }</span>
+
+  private void remove(Connection c, long actor, Row l, String reason, boolean deleted)
+      throws Exception {
+<span class="fc" id="L885">    execute(</span>
+        c,
+        &quot;UPDATE listings SET status='REMOVED',reason=?,deleted_at=CASE WHEN ?=1 THEN ? ELSE deleted_at END,revision=revision+1,updated_at=? WHERE id=?&quot;,
+        reason,
+<span class="fc bfc" id="L889" title="All 2 branches covered.">        deleted ? 1 : 0,</span>
+<span class="fc" id="L890">        now(),</span>
+<span class="fc" id="L891">        now(),</span>
+<span class="fc" id="L892">        l.number(&quot;id&quot;));</span>
+<span class="fc" id="L893">    cancelRequests(c, l.number(&quot;id&quot;), reason);</span>
+<span class="fc" id="L894">    notify(</span>
+        c,
+<span class="fc" id="L896">        l.number(&quot;seller_id&quot;),</span>
+        &quot;LISTING_REMOVED&quot;,
+<span class="fc" id="L898">        l.text(&quot;title&quot;) + &quot;: &quot; + reason,</span>
+<span class="fc" id="L899">        l.number(&quot;id&quot;),</span>
+        true);
+<span class="fc" id="L901">    version(c, actor, l.number(&quot;id&quot;), l);</span>
+<span class="fc" id="L902">    audit(c, actor, &quot;REMOVE_LISTING&quot;, l.number(&quot;id&quot;), reason);</span>
+<span class="fc" id="L903">  }</span>
+
+  private void cancelRequests(Connection c, long listingId, String reason) throws Exception {
+    for (Row r :
+<span class="fc bfc" id="L907" title="All 2 branches covered.">        query(</span>
+            c,
+            &quot;SELECT * FROM requests WHERE listing_id=? AND status IN ('PENDING','COUNTERED')&quot;,
+<span class="fc" id="L910">            listingId)) {</span>
+<span class="fc" id="L911">      execute(</span>
+          c,
+          &quot;UPDATE requests SET status='CANCELLED',revision=revision+1,updated_at=? WHERE id=?&quot;,
+<span class="fc" id="L914">          now(),</span>
+<span class="fc" id="L915">          r.number(&quot;id&quot;));</span>
+<span class="fc" id="L916">      notify(c, r.number(&quot;buyer_id&quot;), &quot;LISTING_REMOVED&quot;, reason, listingId, true);</span>
+<span class="fc" id="L917">    }</span>
+<span class="fc" id="L918">  }</span>
+
+  private void terms(Connection c, Row l, long buyer, Terms t, boolean acceptance)
+      throws Exception {
+<span class="fc" id="L922">    require(</span>
+<span class="fc" id="L923">        one(c, &quot;SELECT status FROM users WHERE id=?&quot;, buyer).is(&quot;status&quot;, &quot;ACTIVE&quot;),</span>
+        &quot;Buyer is inactive.&quot;);
+<span class="fc bfc" id="L925" title="All 2 branches covered.">    if (l.is(&quot;type&quot;, &quot;SELL&quot;)) {</span>
+<span class="pc bpc" id="L926" title="1 of 4 branches missed.">      require(t.price() &gt;= 0 &amp;&amp; t.price() &lt;= 100_000_000, &quot;Price must be HK$0 to HK$1,000,000.&quot;);</span>
+<span class="fc bfc" id="L927" title="All 2 branches covered.">      if (!acceptance)</span>
+<span class="fc" id="L928">        require(</span>
+<span class="fc bfc" id="L929" title="All 2 branches covered.">            scalar(</span>
+                    c,
+                    &quot;SELECT count(*) FROM requests WHERE buyer_id=? AND type='SELL' AND status IN ('PENDING','COUNTERED')&quot;,
+<span class="fc" id="L932">                    buyer)</span>
+                &lt; 5,
+            &quot;Maximum five open sale offers.&quot;);
+    }
+<span class="fc bfc" id="L936" title="All 2 branches covered.">    if (l.is(&quot;type&quot;, &quot;LEND&quot;)) {</span>
+<span class="fc" id="L937">      require(</span>
+<span class="pc bpc" id="L938" title="1 of 4 branches missed.">          t.start() &gt;= now() &amp;&amp; t.end() &gt; t.start(),</span>
+          &quot;Borrow start must be in the future and before end.&quot;);
+<span class="fc" id="L940">      long duration = t.end() - t.start();</span>
+<span class="pc bpc" id="L941" title="1 of 4 branches missed.">      require(</span>
+<span class="fc bfc" id="L942" title="All 2 branches covered.">          duration &gt;= minBorrow &amp;&amp; duration &lt;= 2592000 &amp;&amp; duration &lt;= l.number(&quot;duration_seconds&quot;),</span>
+          &quot;Borrow duration must be &quot;
+              + minBorrow
+              + &quot; seconds to 30 days, within the listing limit.&quot;);
+<span class="fc" id="L946">      require(</span>
+<span class="fc bfc" id="L947" title="All 2 branches covered.">          scalar(</span>
+                  c,
+                  &quot;SELECT count(*) FROM deals WHERE buyer_id=? AND type='BORROWED' AND status='ACTIVE'&quot;,
+<span class="fc" id="L950">                  buyer)</span>
+              &lt; 5,
+          &quot;Maximum five active borrows.&quot;);
+    }
+<span class="fc" id="L954">  }</span>
+
+  /**
+   * Submit a proposal and reserve a giveaway atomically, including its chat snapshot.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - s: Authenticated buyer session.
+   * - listingId: Accessible available listing.
+   * - t: Proposed sale price or borrowing dates.
+   * - key: Caller-generated retry key reused for the same submission.
+   *
+   * Returns:
+   * - The request ID, including on an idempotent retry.
+   * &lt;/pre&gt;
+   *
+   * @param s the active buyer session
+   * @param listingId the available listing ID
+   * @param t the proposed price or borrowing dates
+   * @param key the caller's stable retry key for this submission
+   * @return the unique request ID, including when a retry is recognized
+   * @throws IllegalArgumentException if availability, terms or quotas are invalid
+   */
+  public long propose(Session s, long listingId, Terms t, String key) {
+<span class="fc" id="L978">    return db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L980">          Row u = user(c, s, &quot;BUYER&quot;);</span>
+<span class="fc" id="L981">          text(key, 200, &quot;Operation key&quot;);</span>
+<span class="fc" id="L982">          String op = &quot;proposal:&quot; + key;</span>
+<span class="fc" id="L983">          List&lt;Row&gt; previous =</span>
+<span class="fc" id="L984">              query(</span>
+                  c,
+                  &quot;SELECT result_id FROM operations WHERE user_id=? AND operation_key=?&quot;,
+<span class="fc" id="L987">                  u.number(&quot;id&quot;),</span>
+                  op);
+<span class="fc bfc" id="L989" title="All 2 branches covered.">          if (!previous.isEmpty()) return previous.getFirst().number(&quot;result_id&quot;);</span>
+<span class="fc" id="L990">          Row l = listing(c, listingId);</span>
+<span class="fc" id="L991">          available(l);</span>
+<span class="fc" id="L992">          terms(c, l, u.number(&quot;id&quot;), t, false);</span>
+<span class="fc" id="L993">          require(</span>
+<span class="fc bfc" id="L994" title="All 2 branches covered.">              scalar(</span>
+                      c,
+                      &quot;SELECT count(*) FROM requests WHERE listing_id=? AND buyer_id=? AND status IN ('PENDING','COUNTERED')&quot;,
+<span class="fc" id="L997">                      listingId,</span>
+<span class="fc" id="L998">                      u.number(&quot;id&quot;))</span>
+                  == 0,
+              &quot;An open request already exists for this item.&quot;);
+<span class="fc" id="L1001">          long id =</span>
+<span class="fc" id="L1002">              insert(</span>
+                  c,
+                  &quot;INSERT INTO requests(listing_id,buyer_id,type,price_cents,start_at,end_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)&quot;,
+<span class="fc" id="L1005">                  listingId,</span>
+<span class="fc" id="L1006">                  u.number(&quot;id&quot;),</span>
+<span class="fc" id="L1007">                  l.text(&quot;type&quot;),</span>
+<span class="fc bfc" id="L1008" title="All 2 branches covered.">                  l.is(&quot;type&quot;, &quot;SELL&quot;) ? t.price() : 0,</span>
+<span class="fc bfc" id="L1009" title="All 2 branches covered.">                  l.is(&quot;type&quot;, &quot;LEND&quot;) ? t.start() : 0,</span>
+<span class="fc bfc" id="L1010" title="All 2 branches covered.">                  l.is(&quot;type&quot;, &quot;LEND&quot;) ? t.end() : 0,</span>
+<span class="fc" id="L1011">                  now(),</span>
+<span class="fc" id="L1012">                  now());</span>
+<span class="fc bfc" id="L1013" title="All 2 branches covered.">          if (l.is(&quot;type&quot;, &quot;GIVEAWAY&quot;))</span>
+<span class="fc" id="L1014">            execute(</span>
+                c,
+                &quot;UPDATE listings SET status='RESERVED',revision=revision+1 WHERE id=?&quot;,
+<span class="fc" id="L1017">                listingId);</span>
+<span class="fc" id="L1018">          long thread = ensureThread(c, l, u.number(&quot;id&quot;));</span>
+<span class="fc" id="L1019">          message(</span>
+              c,
+              thread,
+<span class="fc" id="L1022">              u.number(&quot;id&quot;),</span>
+              &quot;FORMAL_OFFER&quot;,
+<span class="fc" id="L1024">              proposalText(l.text(&quot;type&quot;), t),</span>
+              &quot;request:&quot; + id);
+<span class="fc" id="L1026">          notify(</span>
+              c,
+<span class="fc" id="L1028">              l.number(&quot;seller_id&quot;),</span>
+              &quot;NEW_REQUEST&quot;,
+<span class="fc" id="L1030">              &quot;New request for &quot; + l.text(&quot;title&quot;),</span>
+              listingId,
+              false);
+<span class="fc" id="L1033">          execute(c, &quot;INSERT INTO operations VALUES(?,?,?)&quot;, u.number(&quot;id&quot;), op, id);</span>
+<span class="fc" id="L1034">          return id;</span>
+        });
+  }
+
+  private String proposalText(String type, Terms t) {
+<span class="fc bfc" id="L1039" title="All 2 branches covered.">    return type.equals(&quot;SELL&quot;)</span>
+<span class="fc" id="L1040">        ? &quot;Formal price: HK$&quot; + money(t.price())</span>
+<span class="fc bfc" id="L1041" title="All 2 branches covered.">        : type.equals(&quot;LEND&quot;)</span>
+<span class="fc" id="L1042">            ? &quot;Formal borrow: &quot; + MessagePresentation.borrowingPeriod(t.start(), t.end())</span>
+<span class="fc" id="L1043">            : &quot;Giveaway claim&quot;;</span>
+  }
+
+  public static String money(long cents) {
+<span class="fc" id="L1047">    return java.math.BigDecimal.valueOf(cents, 2).toPlainString();</span>
+  }
+
+  /**
+   * Read visible requests after catching up expired borrowing proposals.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - s: An active account session, checked before maintenance can change request state.
+   *
+   * Returns:
+   * - The account's request history, including retained automatically rejected requests.
+   * &lt;/pre&gt;
+   */
+  public List&lt;Row&gt; requests(Session s) {
+<span class="fc" id="L1062">    return db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L1064">          Row u = user(c, s);</span>
+<span class="fc" id="L1065">          rejectExpiredBorrowRequests(c);</span>
+<span class="fc" id="L1066">          return query(</span>
+              c,
+              &quot;SELECT r.*,l.title,l.category,l.location,l.seller_id,b.username buyer,se.username seller FROM requests r JOIN listings l ON l.id=r.listing_id JOIN users b ON b.id=r.buyer_id JOIN users se ON se.id=l.seller_id WHERE &quot;
+<span class="fc bfc" id="L1069" title="All 2 branches covered.">                  + (u.is(&quot;role&quot;, &quot;ADMIN&quot;)</span>
+<span class="fc" id="L1070">                      ? &quot;1=1&quot;</span>
+<span class="fc bfc" id="L1071" title="All 2 branches covered.">                      : u.is(&quot;role&quot;, &quot;SELLER&quot;) ? &quot;l.seller_id=?&quot; : &quot;r.buyer_id=?&quot;)</span>
+                  + &quot; ORDER BY r.id DESC&quot;,
+<span class="fc bfc" id="L1073" title="All 2 branches covered.">              u.is(&quot;role&quot;, &quot;ADMIN&quot;) ? new Object[] {} : new Object[] {u.number(&quot;id&quot;)});</span>
+        });
+  }
+
+  /**
+   * Replace an owned open request's terms unless its proposed borrowing end has expired.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - s: The owning seller's active session.
+   * - id: The request being countered.
+   * - t: The replacement terms, validated against the listing and buyer's limits.
+   * - revision: The exact request version shown to the seller.
+   *
+   * Returns:
+   * - No value; expiry is committed before an expired-action refusal is reported.
+   * &lt;/pre&gt;
+   */
+  public void counter(Session s, long id, Terms t, long revision) {
+<span class="fc" id="L1092">    boolean applied =</span>
+<span class="fc" id="L1093">        db.transaction(</span>
+            c -&gt; {
+<span class="fc" id="L1095">              Row u = user(c, s, &quot;SELLER&quot;),</span>
+<span class="fc" id="L1096">                  r = one(c, &quot;SELECT * FROM requests WHERE id=?&quot;, id),</span>
+<span class="fc" id="L1097">                  l = listing(c, r.number(&quot;listing_id&quot;));</span>
+<span class="fc bfc" id="L1098" title="All 2 branches covered.">              require(l.number(&quot;seller_id&quot;) == u.number(&quot;id&quot;), &quot;Request access denied.&quot;);</span>
+<span class="fc bfc" id="L1099" title="All 2 branches covered.">              if (rejectExpiredBorrowRequest(c, r, l)) return false;</span>
+<span class="fc" id="L1100">              require(</span>
+<span class="pc bpc" id="L1101" title="1 of 4 branches missed.">                  open(r) &amp;&amp; r.number(&quot;revision&quot;) == revision, &quot;Request is stale or not yours.&quot;);</span>
+<span class="fc bfc" id="L1102" title="All 2 branches covered.">              require(!r.is(&quot;type&quot;, &quot;GIVEAWAY&quot;), &quot;Giveaways cannot be countered.&quot;);</span>
+<span class="fc" id="L1103">              available(l);</span>
+<span class="fc" id="L1104">              terms(c, l, r.number(&quot;buyer_id&quot;), t, true);</span>
+<span class="fc" id="L1105">              execute(</span>
+                  c,
+                  &quot;UPDATE requests SET status='COUNTERED',price_cents=?,start_at=?,end_at=?,revision=revision+1,updated_at=? WHERE id=?&quot;,
+<span class="fc bfc" id="L1108" title="All 2 branches covered.">                  l.is(&quot;type&quot;, &quot;SELL&quot;) ? t.price() : 0,</span>
+<span class="fc bfc" id="L1109" title="All 2 branches covered.">                  l.is(&quot;type&quot;, &quot;LEND&quot;) ? t.start() : 0,</span>
+<span class="fc bfc" id="L1110" title="All 2 branches covered.">                  l.is(&quot;type&quot;, &quot;LEND&quot;) ? t.end() : 0,</span>
+<span class="fc" id="L1111">                  now(),</span>
+<span class="fc" id="L1112">                  id);</span>
+<span class="fc" id="L1113">              message(</span>
+                  c,
+<span class="fc" id="L1115">                  ensureThread(c, l, r.number(&quot;buyer_id&quot;)),</span>
+<span class="fc" id="L1116">                  u.number(&quot;id&quot;),</span>
+                  &quot;FORMAL_OFFER&quot;,
+<span class="fc" id="L1118">                  &quot;Counter: &quot; + proposalText(l.text(&quot;type&quot;), t),</span>
+                  &quot;counter:&quot; + id + &quot;:&quot; + (revision + 1));
+<span class="fc" id="L1120">              notify(</span>
+                  c,
+<span class="fc" id="L1122">                  r.number(&quot;buyer_id&quot;),</span>
+                  &quot;OFFER_UPDATE&quot;,
+<span class="fc" id="L1124">                  &quot;Counter for &quot; + l.text(&quot;title&quot;),</span>
+<span class="fc" id="L1125">                  l.number(&quot;id&quot;),</span>
+                  false);
+<span class="fc" id="L1127">              return true;</span>
+            });
+<span class="fc" id="L1129">    require(</span>
+        applied,
+        &quot;This borrowing request was automatically rejected because its proposed end time has passed.&quot;);
+<span class="fc" id="L1132">  }</span>
+
+  /**
+   * Accept only the terms the caller actually reviewed, resolving competing requests.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - s: Seller accepting original terms, or buyer accepting a seller counter.
+   * - id: Request to accept.
+   * - revision: Exact request version shown in the confirmation dialog.
+   *
+   * Returns:
+   * - The unique deal created from this request.
+   * &lt;/pre&gt;
+   *
+   * @param s the seller accepting original terms, or buyer accepting a seller counter
+   * @param id the source request ID
+   * @param revision the exact version reviewed in the confirmation
+   * @return the unique deal ID created from the accepted request
+   * @throws IllegalArgumentException if ownership, request state, terms or quotas changed
+   */
+  public long accept(Session s, long id, long revision) {
+<span class="fc" id="L1154">    long accepted =</span>
+<span class="fc" id="L1155">        db.transaction(</span>
+            c -&gt; {
+<span class="fc" id="L1157">              Row u = user(c, s, &quot;SELLER&quot;, &quot;BUYER&quot;),</span>
+<span class="fc" id="L1158">                  r = one(c, &quot;SELECT * FROM requests WHERE id=?&quot;, id),</span>
+<span class="fc" id="L1159">                  l = listing(c, r.number(&quot;listing_id&quot;));</span>
+<span class="fc" id="L1160">              boolean seller = u.is(&quot;role&quot;, &quot;SELLER&quot;);</span>
+<span class="fc" id="L1161">              require(</span>
+<span class="fc bfc" id="L1162" title="All 2 branches covered.">                  seller</span>
+<span class="fc bfc" id="L1163" title="All 2 branches covered.">                      ? u.number(&quot;id&quot;) == l.number(&quot;seller_id&quot;)</span>
+<span class="fc bfc" id="L1164" title="All 2 branches covered.">                      : u.number(&quot;id&quot;) == r.number(&quot;buyer_id&quot;),</span>
+                  &quot;Request access denied.&quot;);
+<span class="fc bfc" id="L1166" title="All 2 branches covered.">              if (rejectExpiredBorrowRequest(c, r, l)) return -1L;</span>
+<span class="fc" id="L1167">              require(</span>
+<span class="fc bfc" id="L1168" title="All 2 branches covered.">                  r.number(&quot;revision&quot;) == revision</span>
+<span class="fc bfc" id="L1169" title="All 4 branches covered.">                      &amp;&amp; r.is(&quot;status&quot;, seller ? &quot;PENDING&quot; : &quot;COUNTERED&quot;),</span>
+                  &quot;Request or counter has changed; refresh before accepting.&quot;);
+<span class="fc bfc" id="L1171" title="All 2 branches covered.">              if (r.is(&quot;type&quot;, &quot;GIVEAWAY&quot;))</span>
+<span class="fc" id="L1172">                require(</span>
+<span class="pc bpc" id="L1173" title="1 of 2 branches missed.">                    l.is(&quot;status&quot;, &quot;RESERVED&quot;)</span>
+<span class="pc bpc" id="L1174" title="1 of 2 branches missed.">                        &amp;&amp; l.get(&quot;deleted_at&quot;) == null</span>
+<span class="pc bpc" id="L1175" title="1 of 2 branches missed.">                        &amp;&amp; l.is(&quot;seller_status&quot;, &quot;ACTIVE&quot;),</span>
+                    &quot;Reservation unavailable.&quot;);
+<span class="fc" id="L1177">              else available(l);</span>
+<span class="fc" id="L1178">              Terms t =</span>
+<span class="fc" id="L1179">                  new Terms(r.number(&quot;price_cents&quot;), r.number(&quot;start_at&quot;), r.number(&quot;end_at&quot;));</span>
+<span class="fc" id="L1180">              terms(c, l, r.number(&quot;buyer_id&quot;), t, true);</span>
+              String type =
+<span class="fc bfc" id="L1182" title="All 4 branches covered.">                  r.is(&quot;type&quot;, &quot;SELL&quot;) ? &quot;BOUGHT&quot; : r.is(&quot;type&quot;, &quot;LEND&quot;) ? &quot;BORROWED&quot; : &quot;RECEIVED&quot;;</span>
+<span class="fc" id="L1183">              long deal =</span>
+<span class="fc" id="L1184">                  insert(</span>
+                      c,
+                      &quot;INSERT INTO deals(request_id,listing_id,buyer_id,seller_id,type,price_cents,start_at,end_at,accepted_at) VALUES(?,?,?,?,?,?,?,?,?)&quot;,
+<span class="fc" id="L1187">                      id,</span>
+<span class="fc" id="L1188">                      l.number(&quot;id&quot;),</span>
+<span class="fc" id="L1189">                      r.number(&quot;buyer_id&quot;),</span>
+<span class="fc" id="L1190">                      l.number(&quot;seller_id&quot;),</span>
+                      type,
+<span class="fc" id="L1192">                      t.price(),</span>
+<span class="fc bfc" id="L1193" title="All 2 branches covered.">                      type.equals(&quot;BORROWED&quot;) ? t.start() : now(),</span>
+<span class="fc" id="L1194">                      t.end(),</span>
+<span class="fc" id="L1195">                      now());</span>
+<span class="fc" id="L1196">              execute(</span>
+                  c,
+                  &quot;UPDATE requests SET status=?,revision=revision+1,updated_at=? WHERE id=?&quot;,
+<span class="fc bfc" id="L1199" title="All 2 branches covered.">                  type.equals(&quot;BORROWED&quot;) ? &quot;APPROVED&quot; : &quot;ACCEPTED&quot;,</span>
+<span class="fc" id="L1200">                  now(),</span>
+<span class="fc" id="L1201">                  id);</span>
+<span class="fc" id="L1202">              execute(</span>
+                  c,
+                  &quot;UPDATE listings SET status=?,revision=revision+1 WHERE id=?&quot;,
+<span class="fc bfc" id="L1205" title="All 2 branches covered.">                  type.equals(&quot;BOUGHT&quot;)</span>
+<span class="fc" id="L1206">                      ? &quot;SOLD&quot;</span>
+<span class="pc bpc" id="L1207" title="1 of 4 branches missed.">                      : type.equals(&quot;RECEIVED&quot;) ? &quot;GIVEN&quot; : t.start() &gt; now() ? &quot;RESERVED&quot; : &quot;LENT&quot;,</span>
+<span class="fc" id="L1208">                  l.number(&quot;id&quot;));</span>
+              for (Row other :
+<span class="fc bfc" id="L1210" title="All 2 branches covered.">                  query(</span>
+                      c,
+                      &quot;SELECT * FROM requests WHERE listing_id=? AND id&lt;&gt;? AND status IN ('PENDING','COUNTERED')&quot;,
+<span class="fc" id="L1213">                      l.number(&quot;id&quot;),</span>
+<span class="fc" id="L1214">                      id)) {</span>
+<span class="fc" id="L1215">                execute(</span>
+                    c,
+                    &quot;UPDATE requests SET status='CANCELLED',revision=revision+1,updated_at=? WHERE id=?&quot;,
+<span class="fc" id="L1218">                    now(),</span>
+<span class="fc" id="L1219">                    other.number(&quot;id&quot;));</span>
+<span class="fc" id="L1220">                notify(</span>
+                    c,
+<span class="fc" id="L1222">                    other.number(&quot;buyer_id&quot;),</span>
+                    &quot;OFFER_UPDATE&quot;,
+<span class="fc" id="L1224">                    &quot;Another request was accepted for &quot; + l.text(&quot;title&quot;),</span>
+<span class="fc" id="L1225">                    l.number(&quot;id&quot;),</span>
+                    false);
+<span class="fc" id="L1227">              }</span>
+<span class="fc" id="L1228">              notify(</span>
+                  c,
+<span class="fc" id="L1230">                  r.number(&quot;buyer_id&quot;),</span>
+                  &quot;OFFER_UPDATE&quot;,
+<span class="fc" id="L1232">                  &quot;Accepted: &quot; + l.text(&quot;title&quot;),</span>
+<span class="fc" id="L1233">                  l.number(&quot;id&quot;),</span>
+                  false);
+<span class="fc" id="L1235">              notify(</span>
+                  c,
+<span class="fc" id="L1237">                  l.number(&quot;seller_id&quot;),</span>
+                  &quot;OFFER_UPDATE&quot;,
+<span class="fc" id="L1239">                  &quot;Deal accepted: &quot; + l.text(&quot;title&quot;),</span>
+<span class="fc" id="L1240">                  l.number(&quot;id&quot;),</span>
+                  false);
+<span class="fc" id="L1242">              return deal;</span>
+            });
+<span class="fc bfc" id="L1244" title="All 2 branches covered.">    require(</span>
+        accepted != -1L,
+        &quot;This borrowing request was automatically rejected because its proposed end time has passed.&quot;);
+<span class="fc" id="L1247">    return accepted;</span>
+  }
+
+  /**
+   * Decline or withdraw an owned request while preserving automatic expiry as its final outcome.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - s: The participating buyer's or seller's active session.
+   * - id: The open request being declined or withdrawn.
+   * - revision: The exact request version shown to the caller.
+   *
+   * Returns:
+   * - No value; an expired request remains rejected even when this action is refused.
+   * &lt;/pre&gt;
+   */
+  public void declineOrWithdraw(Session s, long id, long revision) {
+<span class="fc" id="L1264">    boolean applied =</span>
+<span class="fc" id="L1265">        db.transaction(</span>
+            c -&gt; {
+<span class="fc" id="L1267">              Row u = user(c, s, &quot;BUYER&quot;, &quot;SELLER&quot;),</span>
+<span class="fc" id="L1268">                  r = one(c, &quot;SELECT * FROM requests WHERE id=?&quot;, id),</span>
+<span class="fc" id="L1269">                  l = listing(c, r.number(&quot;listing_id&quot;));</span>
+<span class="fc" id="L1270">              require(</span>
+<span class="fc bfc" id="L1271" title="All 2 branches covered.">                  u.is(&quot;role&quot;, &quot;BUYER&quot;)</span>
+<span class="fc bfc" id="L1272" title="All 2 branches covered.">                      ? u.number(&quot;id&quot;) == r.number(&quot;buyer_id&quot;)</span>
+<span class="fc bfc" id="L1273" title="All 2 branches covered.">                      : u.number(&quot;id&quot;) == l.number(&quot;seller_id&quot;),</span>
+                  &quot;Request access denied.&quot;);
+<span class="fc bfc" id="L1275" title="All 2 branches covered.">              if (rejectExpiredBorrowRequest(c, r, l)) return false;</span>
+<span class="pc bpc" id="L1276" title="1 of 4 branches missed.">              require(open(r) &amp;&amp; r.number(&quot;revision&quot;) == revision, &quot;Request has already changed.&quot;);</span>
+              String status =
+<span class="fc bfc" id="L1278" title="All 2 branches covered.">                  u.is(&quot;role&quot;, &quot;BUYER&quot;)</span>
+<span class="fc" id="L1279">                      ? &quot;WITHDRAWN&quot;</span>
+<span class="fc bfc" id="L1280" title="All 2 branches covered.">                      : r.is(&quot;type&quot;, &quot;GIVEAWAY&quot;) ? &quot;DECLINED&quot; : &quot;REJECTED&quot;;</span>
+<span class="fc" id="L1281">              execute(</span>
+                  c,
+                  &quot;UPDATE requests SET status=?,revision=revision+1,updated_at=? WHERE id=?&quot;,
+                  status,
+<span class="fc" id="L1285">                  now(),</span>
+<span class="fc" id="L1286">                  id);</span>
+<span class="fc bfc" id="L1287" title="All 2 branches covered.">              if (r.is(&quot;type&quot;, &quot;GIVEAWAY&quot;)) release(c, l.number(&quot;id&quot;));</span>
+<span class="fc" id="L1288">              notify(</span>
+                  c,
+<span class="fc bfc" id="L1290" title="All 2 branches covered.">                  u.is(&quot;role&quot;, &quot;BUYER&quot;) ? l.number(&quot;seller_id&quot;) : r.number(&quot;buyer_id&quot;),</span>
+                  &quot;OFFER_UPDATE&quot;,
+<span class="fc" id="L1292">                  l.text(&quot;title&quot;) + &quot;: &quot; + status,</span>
+<span class="fc" id="L1293">                  l.number(&quot;id&quot;),</span>
+                  false);
+<span class="fc" id="L1295">              return true;</span>
+            });
+<span class="fc" id="L1297">    require(</span>
+        applied,
+        &quot;This borrowing request was automatically rejected because its proposed end time has passed.&quot;);
+<span class="fc" id="L1300">  }</span>
+
+  /**
+   * Reject an unaccepted borrowing request once its current proposed end time has passed.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - c: The active write transaction, entered only by maintenance or an authorized caller.
+   * - r: The stored request, including the latest counter terms.
+   * - l: The request's listing, used to identify the seller and readable item title.
+   *
+   * Returns:
+   * - True when the rejection, audit record and both notifications were persisted together.
+   * &lt;/pre&gt;
+   */
+  private boolean rejectExpiredBorrowRequest(Connection c, Row r, Row l) throws Exception {
+<span class="fc" id="L1316">    long current = now();</span>
+<span class="fc bfc" id="L1317" title="All 6 branches covered.">    if (!r.is(&quot;type&quot;, &quot;LEND&quot;) || !open(r) || r.number(&quot;end_at&quot;) &gt; current) return false;</span>
+<span class="fc" id="L1318">    long changed =</span>
+<span class="fc" id="L1319">        execute(</span>
+            c,
+            &quot;UPDATE requests SET status='REJECTED',revision=revision+1,updated_at=? WHERE id=? AND type='LEND' AND status IN ('PENDING','COUNTERED') AND end_at&lt;=? AND NOT EXISTS(SELECT 1 FROM deals WHERE request_id=requests.id)&quot;,
+<span class="fc" id="L1322">            current,</span>
+<span class="fc" id="L1323">            r.number(&quot;id&quot;),</span>
+<span class="fc" id="L1324">            current);</span>
+<span class="pc bpc" id="L1325" title="1 of 2 branches missed.">    if (changed == 0) return false;</span>
+<span class="fc" id="L1326">    String reason =</span>
+        &quot;Borrow request for &quot;
+<span class="fc" id="L1328">            + l.text(&quot;title&quot;)</span>
+            + &quot; was automatically rejected because its proposed end time has passed.&quot;;
+<span class="fc" id="L1330">    notify(c, r.number(&quot;buyer_id&quot;), &quot;BORROW_UPDATE&quot;, reason, l.number(&quot;id&quot;), false);</span>
+<span class="fc" id="L1331">    notify(c, l.number(&quot;seller_id&quot;), &quot;BORROW_UPDATE&quot;, reason, l.number(&quot;id&quot;), false);</span>
+<span class="fc" id="L1332">    execute(</span>
+        c,
+        &quot;INSERT INTO audit(actor_id,action,subject_id,details,created_at) VALUES(NULL,'BORROW_REQUEST_AUTO_REJECTED',?,?,?)&quot;,
+<span class="fc" id="L1335">        r.number(&quot;id&quot;),</span>
+        reason,
+<span class="fc" id="L1337">        current);</span>
+<span class="fc" id="L1338">    return true;</span>
+  }
+
+  /**
+   * Catch up all expired original and countered borrowing requests under the writer lock.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - c: The active transaction, which serializes simultaneous maintenance workers.
+   *
+   * Returns:
+   * - No value; accepted deals and every historical request row remain unchanged.
+   * &lt;/pre&gt;
+   */
+  private void rejectExpiredBorrowRequests(Connection c) throws Exception {
+    for (Row r :
+<span class="fc bfc" id="L1354" title="All 2 branches covered.">        query(</span>
+            c,
+            &quot;SELECT * FROM requests WHERE type='LEND' AND status IN ('PENDING','COUNTERED') AND end_at&lt;=? AND NOT EXISTS(SELECT 1 FROM deals WHERE request_id=requests.id)&quot;,
+<span class="fc" id="L1357">            now())) {</span>
+<span class="fc" id="L1358">      rejectExpiredBorrowRequest(c, r, listing(c, r.number(&quot;listing_id&quot;)));</span>
+<span class="fc" id="L1359">    }</span>
+<span class="fc" id="L1360">  }</span>
+
+  private void release(Connection c, long id) throws Exception {
+<span class="fc" id="L1363">    Row l = listing(c, id);</span>
+<span class="pc bpc" id="L1364" title="1 of 2 branches missed.">    if (l.get(&quot;deleted_at&quot;) == null</span>
+<span class="fc bfc" id="L1365" title="All 2 branches covered.">        &amp;&amp; !l.is(&quot;status&quot;, &quot;REMOVED&quot;)</span>
+<span class="fc bfc" id="L1366" title="All 2 branches covered.">        &amp;&amp; l.is(&quot;seller_status&quot;, &quot;ACTIVE&quot;)</span>
+<span class="pc bpc" id="L1367" title="1 of 2 branches missed.">        &amp;&amp; scalar(c, &quot;SELECT count(*) FROM deals WHERE listing_id=? AND status='ACTIVE'&quot;, id) == 0</span>
+<span class="pc bpc" id="L1368" title="1 of 2 branches missed.">        &amp;&amp; scalar(</span>
+                c,
+                &quot;SELECT count(*) FROM requests WHERE listing_id=? AND type='GIVEAWAY' AND status='PENDING'&quot;,
+<span class="fc" id="L1371">                id)</span>
+            == 0)
+<span class="fc" id="L1373">      execute(c, &quot;UPDATE listings SET status='LIVE',revision=revision+1 WHERE id=?&quot;, id);</span>
+<span class="fc" id="L1374">  }</span>
+
+  /**
+   * Read accepted and historical deals, including the current overdue flag for each loan.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - s: An administrator or a participant in the returned records.
+   *
+   * Returns:
+   * - Role-scoped deal records. A borrowing deal whose due time has passed can remain overdue
+   *   after the system return until the seller confirms receipt.
+   * &lt;/pre&gt;
+   */
+  public List&lt;Row&gt; deals(Session s) {
+<span class="fc" id="L1389">    return db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L1391">          Row u = user(c, s);</span>
+<span class="fc" id="L1392">          List&lt;Row&gt; rows =</span>
+<span class="fc" id="L1393">              query(</span>
+                  c,
+                  &quot;SELECT d.*,l.title,l.category,b.username buyer,se.username seller FROM deals d JOIN listings l ON l.id=d.listing_id JOIN users b ON b.id=d.buyer_id JOIN users se ON se.id=d.seller_id WHERE &quot;
+<span class="fc bfc" id="L1396" title="All 2 branches covered.">                      + (u.is(&quot;role&quot;, &quot;ADMIN&quot;)</span>
+<span class="fc" id="L1397">                          ? &quot;1=1&quot;</span>
+<span class="fc bfc" id="L1398" title="All 2 branches covered.">                          : u.is(&quot;role&quot;, &quot;SELLER&quot;) ? &quot;d.seller_id=?&quot; : &quot;d.buyer_id=?&quot;)</span>
+                      + &quot; ORDER BY d.id DESC&quot;,
+<span class="fc bfc" id="L1400" title="All 2 branches covered.">                  u.is(&quot;role&quot;, &quot;ADMIN&quot;) ? new Object[] {} : new Object[] {u.number(&quot;id&quot;)});</span>
+<span class="fc" id="L1401">          long current = now();</span>
+<span class="fc bfc" id="L1402" title="All 2 branches covered.">          for (Row r : rows)</span>
+<span class="fc" id="L1403">            r.put(</span>
+                &quot;overdue&quot;,
+<span class="fc bfc" id="L1405" title="All 2 branches covered.">                r.is(&quot;type&quot;, &quot;BORROWED&quot;)</span>
+<span class="pc bpc" id="L1406" title="1 of 4 branches missed.">                        &amp;&amp; (r.is(&quot;status&quot;, &quot;ACTIVE&quot;) || r.is(&quot;status&quot;, &quot;RETURNED&quot;))</span>
+<span class="fc bfc" id="L1407" title="All 2 branches covered.">                        &amp;&amp; r.get(&quot;return_confirmed_at&quot;) == null</span>
+<span class="fc bfc" id="L1408" title="All 2 branches covered.">                        &amp;&amp; r.number(&quot;end_at&quot;) &lt;= current</span>
+<span class="fc" id="L1409">                    ? &quot;OVERDUE&quot;</span>
+<span class="fc" id="L1410">                    : &quot;&quot;);</span>
+<span class="fc" id="L1411">          return rows;</span>
+        });
+  }
+
+  /**
+   * Complete an owned deal or return a borrowed item exactly once.
+   *
+   * &lt;p&gt;An expired loan follows the same catch-up path as the maintenance worker, retaining its
+   * agreed due date as the effective return time.
+   *
+   * @param s the active buyer session
+   * @param id the owned active deal ID
+   * @throws IllegalArgumentException if the session, ownership or active state is invalid
+   */
+  public void complete(Session s, long id) {
+<span class="fc" id="L1426">    db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L1428">          Row u = user(c, s, &quot;BUYER&quot;), d = one(c, &quot;SELECT * FROM deals WHERE id=?&quot;, id);</span>
+<span class="pc bpc" id="L1429" title="1 of 2 branches missed.">          require(d.number(&quot;buyer_id&quot;) == u.number(&quot;id&quot;), &quot;Deal is not yours.&quot;);</span>
+<span class="fc" id="L1430">          require(d.is(&quot;status&quot;, &quot;ACTIVE&quot;), &quot;Deal has already completed or returned.&quot;);</span>
+<span class="fc bfc" id="L1431" title="All 4 branches covered.">          boolean expiredBorrow = d.is(&quot;type&quot;, &quot;BORROWED&quot;) &amp;&amp; d.number(&quot;end_at&quot;) &lt;= now();</span>
+<span class="fc bfc" id="L1432" title="All 2 branches covered.">          if (expiredBorrow) remindBorrow(c, d);</span>
+<span class="fc" id="L1433">          finish(c, d, expiredBorrow);</span>
+<span class="fc" id="L1434">          return null;</span>
+        });
+<span class="fc" id="L1436">  }</span>
+
+  /**
+   * Record a seller's receipt of an item after the system has closed the borrowing deal.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - s: The authenticated seller who owns the loan.
+   * - dealId: The returned borrowing deal to confirm.
+   *
+   * Returns:
+   * - No value; repeated confirmations preserve the first receipt time and original due date.
+   * &lt;/pre&gt;
+   */
+  public void confirmBorrowReturn(Session s, long dealId) {
+<span class="fc" id="L1451">    db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L1453">          Row seller = user(c, s, &quot;SELLER&quot;);</span>
+<span class="fc" id="L1454">          Row deal = one(c, &quot;SELECT * FROM deals WHERE id=? AND seller_id=?&quot;, dealId, seller.number(&quot;id&quot;));</span>
+<span class="fc" id="L1455">          require(</span>
+<span class="pc bpc" id="L1456" title="1 of 4 branches missed.">              deal.is(&quot;type&quot;, &quot;BORROWED&quot;) &amp;&amp; deal.is(&quot;status&quot;, &quot;RETURNED&quot;),</span>
+              &quot;Only a returned borrowing deal can be confirmed.&quot;);
+<span class="fc" id="L1458">          execute(</span>
+              c,
+              &quot;UPDATE deals SET return_confirmed_at=? WHERE id=? AND return_confirmed_at IS NULL&quot;,
+<span class="fc" id="L1461">              now(),</span>
+<span class="fc" id="L1462">              dealId);</span>
+<span class="fc" id="L1463">          return null;</span>
+        });
+<span class="fc" id="L1465">  }</span>
+
+  /**
+   * Persist a due reminder once inside the caller's atomic transaction.
+   *
+   * @param c the transaction connection
+   * @param d the active borrowing deal being processed
+   * @throws Exception if the notification or reminder flag cannot be persisted
+   */
+  private void remindBorrow(Connection c, Row d) throws Exception {
+<span class="pc bpc" id="L1475" title="1 of 6 branches missed.">    if (d.number(&quot;reminded&quot;) == 0 &amp;&amp; d.number(&quot;end_at&quot;) - now() &lt;= (minBorrow == 5 ? 10 : 86400)) {</span>
+<span class="fc" id="L1476">      notify(</span>
+          c,
+<span class="fc" id="L1478">          d.number(&quot;buyer_id&quot;),</span>
+          &quot;BORROW_REMINDER&quot;,
+          &quot;Return reminder for &quot;
+<span class="fc" id="L1481">              + notificationSubject(c, d.number(&quot;listing_id&quot;))</span>
+              + &quot;: due &quot;
+<span class="fc" id="L1483">              + MessagePresentation.hongKongTime(d.number(&quot;end_at&quot;))</span>
+<span class="fc bfc" id="L1484" title="All 2 branches covered.">              + (d.number(&quot;end_at&quot;) &lt;= now() ? &quot;. The return date has passed.&quot; : &quot;.&quot;),</span>
+<span class="fc" id="L1485">          d.number(&quot;listing_id&quot;),</span>
+          true);
+<span class="fc" id="L1487">      execute(c, &quot;UPDATE deals SET reminded=1 WHERE id=?&quot;, d.number(&quot;id&quot;));</span>
+    }
+<span class="fc" id="L1489">  }</span>
+
+  private void finish(Connection c, Row d, boolean automatic) throws Exception {
+<span class="fc bfc" id="L1492" title="All 2 branches covered.">    String state = d.is(&quot;type&quot;, &quot;BORROWED&quot;) ? &quot;RETURNED&quot; : &quot;COMPLETED&quot;;</span>
+    String message =
+<span class="fc bfc" id="L1494" title="All 2 branches covered.">        (state.equals(&quot;RETURNED&quot;) ? &quot;Returned: &quot; : &quot;Completed: &quot;)</span>
+<span class="fc" id="L1495">            + notificationSubject(c, d.number(&quot;listing_id&quot;))</span>
+            + &quot;.&quot;;
+<span class="fc" id="L1497">    execute(</span>
+        c,
+        &quot;UPDATE deals SET status=?,completed_at=? WHERE id=? AND status='ACTIVE'&quot;,
+        state,
+<span class="fc bfc" id="L1501" title="All 2 branches covered.">        automatic ? d.number(&quot;end_at&quot;) : now(),</span>
+<span class="fc" id="L1502">        d.number(&quot;id&quot;));</span>
+<span class="fc bfc" id="L1503" title="All 2 branches covered.">    if (d.is(&quot;type&quot;, &quot;BORROWED&quot;)) release(c, d.number(&quot;listing_id&quot;));</span>
+<span class="fc" id="L1504">    notify(c, d.number(&quot;seller_id&quot;), &quot;DEAL_COMPLETED&quot;, message, d.number(&quot;listing_id&quot;), false);</span>
+<span class="fc" id="L1505">    notify(</span>
+        c,
+<span class="fc" id="L1507">        d.number(&quot;buyer_id&quot;),</span>
+        &quot;DEAL_COMPLETED&quot;,
+        message + &quot; You can now rate the seller.&quot;,
+<span class="fc" id="L1510">        d.number(&quot;listing_id&quot;),</span>
+        false);
+<span class="fc" id="L1512">  }</span>
+
+  /**
+   * Reject expired proposals, deliver reminders and return due loans independently of sessions.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - None. The injected clock supplies the effective current time.
+   *
+   * Returns:
+   * - No value; state changes and notifications commit together.
+   * &lt;/pre&gt;
+   */
+  public void runMaintenance() {
+<span class="fc" id="L1526">    db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L1528">          rejectExpiredBorrowRequests(c);</span>
+<span class="fc bfc" id="L1529" title="All 2 branches covered.">          for (Row d : query(c, &quot;SELECT * FROM deals WHERE type='BORROWED' AND status='ACTIVE'&quot;)) {</span>
+<span class="fc" id="L1530">            remindBorrow(c, d);</span>
+<span class="fc bfc" id="L1531" title="All 2 branches covered.">            if (d.number(&quot;end_at&quot;) &lt;= now()) finish(c, d, true);</span>
+<span class="fc bfc" id="L1532" title="All 2 branches covered.">            else if (d.number(&quot;start_at&quot;) &lt;= now())</span>
+<span class="fc" id="L1533">              execute(</span>
+                  c,
+                  &quot;UPDATE listings SET status='LENT',revision=revision+1 WHERE id=? AND status='RESERVED' AND deleted_at IS NULL&quot;,
+<span class="fc" id="L1536">                  d.number(&quot;listing_id&quot;));</span>
+<span class="fc" id="L1537">          }</span>
+<span class="fc" id="L1538">          execute(c, &quot;DELETE FROM sessions WHERE expires_at&lt;=?&quot;, now());</span>
+<span class="fc" id="L1539">          return null;</span>
+        });
+<span class="fc" id="L1541">  }</span>
+
+  public void startMaintenance() {
+<span class="fc" id="L1544">    runMaintenance();</span>
+<span class="fc" id="L1545">    worker =</span>
+<span class="fc" id="L1546">        Executors.newSingleThreadScheduledExecutor(</span>
+            r -&gt; {
+<span class="fc" id="L1548">              Thread t = new Thread(r, &quot;marketplace-return-worker&quot;);</span>
+<span class="fc" id="L1549">              t.setDaemon(true);</span>
+<span class="fc" id="L1550">              return t;</span>
+            });
+<span class="fc" id="L1552">    worker.scheduleWithFixedDelay(</span>
+        () -&gt; {
+          try {
+<span class="fc" id="L1555">            runMaintenance();</span>
+<span class="nc" id="L1556">          } catch (RuntimeException e) {</span>
+<span class="nc" id="L1557">            System.err.println(&quot;Maintenance failed: &quot; + e.getMessage());</span>
+<span class="fc" id="L1558">          }</span>
+<span class="fc" id="L1559">        },</span>
+        1,
+        1,
+        TimeUnit.SECONDS);
+<span class="fc" id="L1563">  }</span>
+
+  @Override
+  public void close() {
+<span class="fc bfc" id="L1567" title="All 2 branches covered.">    if (worker != null) worker.shutdownNow();</span>
+<span class="fc" id="L1568">  }</span>
+
+  private long ensureThread(Connection c, Row l, long buyer) throws Exception {
+<span class="fc" id="L1571">    execute(</span>
+        c,
+        &quot;INSERT OR IGNORE INTO threads(listing_id,buyer_id,seller_id,created_at) VALUES(?,?,?,?)&quot;,
+<span class="fc" id="L1574">        l.number(&quot;id&quot;),</span>
+<span class="fc" id="L1575">        buyer,</span>
+<span class="fc" id="L1576">        l.number(&quot;seller_id&quot;),</span>
+<span class="fc" id="L1577">        now());</span>
+<span class="fc" id="L1578">    return scalar(</span>
+<span class="fc" id="L1579">        c, &quot;SELECT id FROM threads WHERE listing_id=? AND buyer_id=?&quot;, l.number(&quot;id&quot;), buyer);</span>
+  }
+
+  /**
+   * Open the unique private conversation between a buyer and a listing's seller.
+   *
+   * @param s the active buyer or owning-seller session
+   * @param listingId the accessible listing ID
+   * @param buyerId the existing conversation's buyer when opened by a seller
+   * @return the conversation ID, creating it atomically on a buyer's first entry
+   * @throws IllegalArgumentException if the listing or conversation is not accessible
+   */
+  public long openChat(Session s, long listingId, long buyerId) {
+<span class="fc" id="L1592">    return db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L1594">          Row u = user(c, s, &quot;BUYER&quot;, &quot;SELLER&quot;), l = listing(c, listingId);</span>
+<span class="fc" id="L1595">          accessible(c, u, l);</span>
+<span class="fc bfc" id="L1596" title="All 2 branches covered.">          if (u.is(&quot;role&quot;, &quot;BUYER&quot;)) return ensureThread(c, l, u.number(&quot;id&quot;));</span>
+<span class="fc" id="L1597">          return scalar(</span>
+              c,
+              &quot;SELECT id FROM threads WHERE listing_id=? AND buyer_id=? AND seller_id=?&quot;,
+<span class="fc" id="L1600">              listingId,</span>
+<span class="fc" id="L1601">              buyerId,</span>
+<span class="fc" id="L1602">              u.number(&quot;id&quot;));</span>
+        });
+  }
+
+  private Row chatMember(Connection c, Session s, long id) throws Exception {
+<span class="fc" id="L1607">    Row u = user(c, s, &quot;BUYER&quot;, &quot;SELLER&quot;), t = one(c, &quot;SELECT * FROM threads WHERE id=?&quot;, id);</span>
+<span class="fc" id="L1608">    require(</span>
+<span class="fc bfc" id="L1609" title="All 4 branches covered.">        u.number(&quot;id&quot;) == t.number(&quot;buyer_id&quot;) || u.number(&quot;id&quot;) == t.number(&quot;seller_id&quot;),</span>
+        &quot;Private conversation access denied.&quot;);
+<span class="fc" id="L1611">    return u;</span>
+  }
+
+  public List&lt;Row&gt; chats(Session s) {
+<span class="fc" id="L1615">    return db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L1617">          Row u = user(c, s, &quot;BUYER&quot;, &quot;SELLER&quot;);</span>
+<span class="fc" id="L1618">          return query(</span>
+              c,
+              &quot;SELECT t.*,l.title,b.username buyer,se.username seller FROM threads t JOIN listings l ON l.id=t.listing_id JOIN users b ON b.id=t.buyer_id JOIN users se ON se.id=t.seller_id WHERE t.buyer_id=? OR t.seller_id=? ORDER BY t.id DESC&quot;,
+<span class="fc" id="L1621">              u.number(&quot;id&quot;),</span>
+<span class="fc" id="L1622">              u.number(&quot;id&quot;));</span>
+        });
+  }
+
+  /**
+   * Search an authorized conversation in both stored and displayed message text.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - s: The active conversation participant's session.
+   * - thread: The private thread whose membership must be validated first.
+   * - search: Case-insensitive text, including either old UTC or displayed Hong Kong dates.
+   *
+   * Returns:
+   * - Chronological original message rows; presentation never rewrites stored snapshots.
+   * &lt;/pre&gt;
+   */
+  public List&lt;Row&gt; messages(Session s, long thread, String search) {
+<span class="fc" id="L1640">    return db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L1642">          chatMember(c, s, thread);</span>
+<span class="fc" id="L1643">          List&lt;Row&gt; messages =</span>
+<span class="fc" id="L1644">              query(</span>
+                  c,
+                  &quot;SELECT m.id,m.kind,m.content,m.created_at,u.username sender FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.thread_id=? ORDER BY m.id&quot;,
+<span class="fc" id="L1647">                  thread);</span>
+<span class="fc" id="L1648">          String term = Objects.toString(search, &quot;&quot;).toLowerCase(Locale.ROOT);</span>
+<span class="fc" id="L1649">          return messages.stream()</span>
+<span class="fc" id="L1650">              .filter(</span>
+                  message -&gt;
+<span class="fc bfc" id="L1652" title="All 2 branches covered.">                      message.text(&quot;content&quot;).toLowerCase(Locale.ROOT).contains(term)</span>
+<span class="fc" id="L1653">                          || MessagePresentation.conversation(message)</span>
+<span class="fc" id="L1654">                              .toLowerCase(Locale.ROOT)</span>
+<span class="fc bfc" id="L1655" title="All 2 branches covered.">                              .contains(term))</span>
+<span class="fc" id="L1656">              .toList();</span>
+        });
+  }
+
+  public void sendMessage(Session s, long thread, String content, String key) {
+<span class="fc" id="L1661">    db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L1663">          Row u = chatMember(c, s, thread);</span>
+<span class="fc" id="L1664">          message(</span>
+              c,
+              thread,
+<span class="fc" id="L1667">              u.number(&quot;id&quot;),</span>
+              &quot;TEXT&quot;,
+<span class="fc" id="L1669">              text(content, 4000, &quot;Message&quot;),</span>
+<span class="fc" id="L1670">              u.number(&quot;id&quot;) + &quot;:&quot; + text(key, 200, &quot;Operation key&quot;));</span>
+<span class="fc" id="L1671">          return null;</span>
+        });
+<span class="fc" id="L1673">  }</span>
+
+  private void message(
+      Connection c, long thread, long sender, String kind, String content, String key)
+      throws Exception {
+<span class="fc bfc" id="L1678" title="All 2 branches covered.">    if (scalar(c, &quot;SELECT count(*) FROM messages WHERE operation_key=?&quot;, key) &gt; 0) return;</span>
+<span class="fc" id="L1679">    execute(</span>
+        c,
+        &quot;INSERT INTO messages(thread_id,sender_id,kind,content,created_at,operation_key) VALUES(?,?,?,?,?,?)&quot;,
+<span class="fc" id="L1682">        thread,</span>
+<span class="fc" id="L1683">        sender,</span>
+        kind,
+        content,
+<span class="fc" id="L1686">        now(),</span>
+        key);
+<span class="fc" id="L1688">    Row t = one(c, &quot;SELECT * FROM threads WHERE id=?&quot;, thread);</span>
+<span class="fc" id="L1689">    notify(</span>
+        c,
+<span class="fc bfc" id="L1691" title="All 2 branches covered.">        t.number(&quot;buyer_id&quot;) == sender ? t.number(&quot;seller_id&quot;) : t.number(&quot;buyer_id&quot;),</span>
+        &quot;NEW_MESSAGE&quot;,
+        &quot;New message from &quot;
+<span class="fc" id="L1694">            + one(c, &quot;SELECT username FROM users WHERE id=?&quot;, sender).text(&quot;username&quot;)</span>
+            + &quot; about &quot;
+<span class="fc" id="L1696">            + notificationSubject(c, t.number(&quot;listing_id&quot;))</span>
+            + &quot;.&quot;,
+<span class="fc" id="L1698">        t.number(&quot;listing_id&quot;),</span>
+        false);
+<span class="fc" id="L1700">  }</span>
+
+  public boolean saved(Session s, String kind, String target) {
+<span class="fc" id="L1703">    return db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L1705">          Row u = user(c, s, &quot;BUYER&quot;);</span>
+<span class="fc" id="L1706">          String[] names = association(kind);</span>
+<span class="fc bfc" id="L1707" title="All 2 branches covered.">          return scalar(</span>
+                  c,
+                  &quot;SELECT count(*) FROM &quot; + names[0] + &quot; WHERE user_id=? AND &quot; + names[1] + &quot;=?&quot;,
+<span class="fc" id="L1710">                  u.number(&quot;id&quot;),</span>
+                  target)
+              &gt; 0;
+        });
+  }
+
+  private String[] association(String kind) {
+<span class="fc bfc" id="L1717" title="All 4 branches covered.">    return switch (kind) {</span>
+<span class="fc" id="L1718">      case &quot;favourite&quot; -&gt; new String[] {&quot;favourites&quot;, &quot;listing_id&quot;};</span>
+<span class="fc" id="L1719">      case &quot;follow&quot; -&gt; new String[] {&quot;follows&quot;, &quot;seller_id&quot;};</span>
+<span class="fc" id="L1720">      case &quot;bookmark&quot; -&gt; new String[] {&quot;bookmarks&quot;, &quot;category&quot;};</span>
+<span class="fc" id="L1721">      default -&gt; throw new IllegalArgumentException(&quot;Invalid association.&quot;);</span>
+    };
+  }
+
+  /**
+   * Add or remove one association owned by the signed-in buyer.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - s: The active buyer session.
+   * - kind: favourite, follow or bookmark.
+   * - target: The listing ID, seller ID or category, according to kind.
+   * - save: True to add, false to remove.
+   *
+   * Returns:
+   * - No value; repeated saves or removals do not create duplicate associations.
+   * &lt;/pre&gt;
+   */
+  public void saveAssociation(Session s, String kind, String target, boolean save) {
+<span class="fc" id="L1740">    db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L1742">          Row u = user(c, s, &quot;BUYER&quot;);</span>
+<span class="fc" id="L1743">          String[] n = association(kind);</span>
+<span class="fc bfc" id="L1744" title="All 2 branches covered.">          if (save) {</span>
+<span class="fc bfc" id="L1745" title="All 2 branches covered.">            if (kind.equals(&quot;favourite&quot;)) accessible(c, u, listing(c, Long.parseLong(target)));</span>
+<span class="fc bfc" id="L1746" title="All 2 branches covered.">            if (kind.equals(&quot;follow&quot;))</span>
+<span class="fc" id="L1747">              one(</span>
+                  c,
+                  &quot;SELECT id FROM users WHERE id=? AND role='SELLER' AND status='ACTIVE'&quot;,
+                  target);
+<span class="fc bfc" id="L1751" title="All 2 branches covered.">            if (kind.equals(&quot;bookmark&quot;)) require(CATEGORIES.contains(target), &quot;Invalid category.&quot;);</span>
+<span class="fc" id="L1752">            execute(c, &quot;INSERT OR IGNORE INTO &quot; + n[0] + &quot; VALUES(?,?)&quot;, u.number(&quot;id&quot;), target);</span>
+          } else
+<span class="fc" id="L1754">            execute(</span>
+                c,
+                &quot;DELETE FROM &quot; + n[0] + &quot; WHERE user_id=? AND &quot; + n[1] + &quot;=?&quot;,
+<span class="fc" id="L1757">                u.number(&quot;id&quot;),</span>
+                target);
+<span class="fc" id="L1759">          return null;</span>
+        });
+<span class="fc" id="L1761">  }</span>
+
+  /**
+   * Read only the authenticated recipient's notifications, with urgent entries first.
+   *
+   * @param s the active recipient session
+   * @param archived whether to read the archived rather than current board
+   * @return timestamped projections with readable context and display_message, retaining the
+   *     original message and internal references for history
+   */
+  public List&lt;Row&gt; notifications(Session s, boolean archived) {
+<span class="fc" id="L1772">    return db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L1774">          Row u = user(c, s);</span>
+<span class="fc" id="L1775">          List&lt;Row&gt; notices =</span>
+<span class="fc" id="L1776">              query(</span>
+                  c,
+                  &quot;SELECT * FROM notifications WHERE user_id=? AND archived=? ORDER BY urgent DESC,created_at DESC,id DESC&quot;,
+<span class="fc" id="L1779">                  u.number(&quot;id&quot;),</span>
+<span class="fc bfc" id="L1780" title="All 2 branches covered.">                  archived ? 1 : 0);</span>
+<span class="fc bfc" id="L1781" title="All 2 branches covered.">          for (Row notice : notices) {</span>
+<span class="fc" id="L1782">            notice.put(&quot;context&quot;, notificationContext(c, u, notice));</span>
+<span class="fc" id="L1783">            notice.put(</span>
+                &quot;display_message&quot;,
+<span class="fc bfc" id="L1785" title="All 2 branches covered.">                u.is(&quot;role&quot;, &quot;ADMIN&quot;)</span>
+<span class="fc" id="L1786">                    ? notice.text(&quot;message&quot;)</span>
+<span class="fc" id="L1787">                    : MessagePresentation.notification(</span>
+                        notice,
+<span class="fc" id="L1789">                        List.of(&quot;BORROW_REMINDER&quot;, &quot;DEAL_COMPLETED&quot;, &quot;NEW_MESSAGE&quot;)</span>
+<span class="fc bfc" id="L1790" title="All 2 branches covered.">                                .contains(notice.text(&quot;category&quot;))</span>
+<span class="fc" id="L1791">                            ? notificationSubject(c, notice.number(&quot;ref_id&quot;))</span>
+<span class="fc" id="L1792">                            : &quot;this item&quot;));</span>
+<span class="fc" id="L1793">          }</span>
+<span class="fc" id="L1794">          return notices;</span>
+        });
+  }
+
+  /** Resolve a display name while preserving readable notifications with missing old references. */
+  private String notificationSubject(Connection c, long listingId) throws Exception {
+<span class="fc" id="L1800">    List&lt;Row&gt; subjects = query(c, &quot;SELECT title FROM listings WHERE id=?&quot;, listingId);</span>
+<span class="pc bpc" id="L1801" title="1 of 4 branches missed.">    return subjects.isEmpty() || subjects.getFirst().text(&quot;title&quot;).isBlank()</span>
+<span class="fc" id="L1802">        ? &quot;this item&quot;</span>
+<span class="fc" id="L1803">        : subjects.getFirst().text(&quot;title&quot;);</span>
+  }
+
+  /**
+   * Resolve descriptive context only after the notification's recipient has been authenticated.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - c: The current notification-read transaction.
+   * - recipient: The authenticated owner of the selected notification board.
+   * - notice: A notification already restricted to that recipient.
+   *
+   * Returns:
+   * - A human-readable subject description, without raw identifiers or private account fields.
+   * &lt;/pre&gt;
+   */
+  private String notificationContext(Connection c, Row recipient, Row notice) throws Exception {
+<span class="fc bfc" id="L1820" title="All 2 branches covered.">    if (notice.get(&quot;ref_id&quot;) == null) return &quot;No related item&quot;;</span>
+<span class="fc" id="L1821">    long ref = notice.number(&quot;ref_id&quot;);</span>
+<span class="fc bfc" id="L1822" title="All 5 branches covered.">    switch (notice.text(&quot;category&quot;)) {</span>
+      case &quot;LISTING_SUBMITTED&quot;:
+      case &quot;LISTING_APPROVED&quot;:
+      case &quot;LISTING_REJECTED&quot;:
+      case &quot;LISTING_REMOVED&quot;:
+      case &quot;FOLLOWED_SELLER_LISTING&quot;:
+      case &quot;NEW_REQUEST&quot;:
+      case &quot;OFFER_UPDATE&quot;:
+      case &quot;BORROW_UPDATE&quot;:
+      case &quot;CLAIM_UPDATE&quot;:
+      case &quot;NEW_MESSAGE&quot;:
+      case &quot;BORROW_REMINDER&quot;:
+      case &quot;DEAL_COMPLETED&quot;:
+<span class="fc" id="L1835">        return notificationListingContext(c, ref);</span>
+      case &quot;RATING_RECEIVED&quot;:
+      case &quot;REVIEW_REPLY&quot;:
+<span class="fc" id="L1838">        List&lt;Row&gt; reviews =</span>
+<span class="fc" id="L1839">            query(</span>
+                c,
+                &quot;SELECT l.title,r.score FROM reviews r JOIN deals d ON d.id=r.deal_id JOIN listings l ON l.id=d.listing_id WHERE r.id=?&quot;,
+<span class="fc" id="L1842">                ref);</span>
+<span class="fc bfc" id="L1843" title="All 2 branches covered.">        if (reviews.isEmpty()) return &quot;No related item&quot;;</span>
+<span class="fc" id="L1844">        Row review = reviews.getFirst();</span>
+<span class="fc" id="L1845">        return &quot;Review for: &quot; + review.text(&quot;title&quot;) + &quot; (&quot; + review.number(&quot;score&quot;) + &quot; stars)&quot;;</span>
+      case &quot;REPORT_UPDATE&quot;:
+<span class="fc" id="L1847">        List&lt;Row&gt; reports =</span>
+<span class="fc" id="L1848">            query(</span>
+                c,
+                &quot;SELECT p.status,coalesce(l.title,review_listing.title,'') title,CASE WHEN p.listing_id IS NOT NULL THEN 'Listing' ELSE 'Review' END target_type FROM reports p LEFT JOIN listings l ON l.id=p.listing_id LEFT JOIN reviews r ON r.id=p.review_id LEFT JOIN deals d ON d.id=r.deal_id LEFT JOIN listings review_listing ON review_listing.id=d.listing_id WHERE p.id=?&quot;,
+<span class="fc" id="L1851">                ref);</span>
+<span class="fc bfc" id="L1852" title="All 2 branches covered.">        if (reports.isEmpty()) return &quot;No related item&quot;;</span>
+<span class="fc" id="L1853">        Row report = reports.getFirst();</span>
+<span class="fc" id="L1854">        return &quot;Report: &quot;</span>
+<span class="fc" id="L1855">            + report.text(&quot;target_type&quot;)</span>
+<span class="pc bpc" id="L1856" title="1 of 2 branches missed.">            + (report.text(&quot;title&quot;).isBlank() ? &quot;&quot; : &quot; for &quot; + report.text(&quot;title&quot;))</span>
+            + &quot; (&quot;
+<span class="fc" id="L1858">            + report.text(&quot;status&quot;)</span>
+            + &quot;)&quot;;
+      case &quot;ACCOUNT_UPDATE&quot;:
+        // Administrative account notices reference a user; request cancellations reference a
+        // listing.
+<span class="fc bfc" id="L1863" title="All 2 branches covered.">        if (!recipient.is(&quot;role&quot;, &quot;ADMIN&quot;)) return notificationListingContext(c, ref);</span>
+<span class="fc" id="L1864">        List&lt;Row&gt; accounts =</span>
+<span class="fc" id="L1865">            query(c, &quot;SELECT username,full_name,status FROM users WHERE id=?&quot;, ref);</span>
+<span class="pc bpc" id="L1866" title="1 of 2 branches missed.">        if (accounts.isEmpty()) return &quot;No related item&quot;;</span>
+<span class="fc" id="L1867">        Row account = accounts.getFirst();</span>
+<span class="fc" id="L1868">        return &quot;Account: &quot;</span>
+<span class="fc" id="L1869">            + account.text(&quot;full_name&quot;)</span>
+            + &quot; (@&quot;
+<span class="fc" id="L1871">            + account.text(&quot;username&quot;)</span>
+            + &quot;) (&quot;
+<span class="fc" id="L1873">            + account.text(&quot;status&quot;)</span>
+            + &quot;)&quot;;
+      default:
+<span class="fc" id="L1876">        return &quot;No related item&quot;;</span>
+    }
+  }
+
+  private String notificationListingContext(Connection c, long listingId) throws Exception {
+<span class="fc" id="L1881">    List&lt;Row&gt; listings = query(c, &quot;SELECT title,status FROM listings WHERE id=?&quot;, listingId);</span>
+<span class="fc bfc" id="L1882" title="All 2 branches covered.">    if (listings.isEmpty()) return &quot;No related item&quot;;</span>
+<span class="fc" id="L1883">    Row related = listings.getFirst();</span>
+<span class="pc bpc" id="L1884" title="1 of 2 branches missed.">    String title = related.text(&quot;title&quot;).isBlank() ? &quot;Untitled listing&quot; : related.text(&quot;title&quot;);</span>
+<span class="fc" id="L1885">    return &quot;Listing: &quot; + title + &quot; (&quot; + related.text(&quot;status&quot;) + &quot;)&quot;;</span>
+  }
+
+  /**
+   * Count unread current-board notifications for one authenticated recipient.
+   *
+   * @param s the active recipient session
+   * @return the number of unread, unarchived notifications
+   */
+  public long unread(Session s) {
+<span class="fc" id="L1895">    return db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L1897">          Row u = user(c, s);</span>
+<span class="fc" id="L1898">          return scalar(</span>
+              c,
+              &quot;SELECT count(*) FROM notifications WHERE user_id=? AND is_read=0 AND archived=0&quot;,
+<span class="fc" id="L1901">              u.number(&quot;id&quot;));</span>
+        });
+  }
+
+  /**
+   * Apply one supported action to an owned notification.
+   *
+   * @param s the active recipient session
+   * @param id the owned notification ID
+   * @param action read, archive, restore or delete
+   * @throws IllegalArgumentException if ownership or the action is invalid
+   */
+  public void notificationAction(Session s, long id, String action) {
+<span class="fc" id="L1914">    db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L1916">          Row u = user(c, s);</span>
+<span class="fc" id="L1917">          one(c, &quot;SELECT id FROM notifications WHERE id=? AND user_id=?&quot;, id, u.number(&quot;id&quot;));</span>
+          String sql =
+<span class="fc bfc" id="L1919" title="All 5 branches covered.">              switch (action) {</span>
+<span class="fc" id="L1920">                case &quot;read&quot; -&gt; &quot;UPDATE notifications SET is_read=1 WHERE id=?&quot;;</span>
+<span class="fc" id="L1921">                case &quot;archive&quot; -&gt; &quot;UPDATE notifications SET archived=1 WHERE id=?&quot;;</span>
+<span class="fc" id="L1922">                case &quot;restore&quot; -&gt; &quot;UPDATE notifications SET archived=0 WHERE id=?&quot;;</span>
+<span class="fc" id="L1923">                case &quot;delete&quot; -&gt; &quot;DELETE FROM notifications WHERE id=?&quot;;</span>
+<span class="fc" id="L1924">                default -&gt; throw new IllegalArgumentException(&quot;Invalid notification action.&quot;);</span>
+              };
+<span class="fc" id="L1926">          execute(c, sql, id);</span>
+<span class="fc" id="L1927">          return null;</span>
+        });
+<span class="fc" id="L1929">  }</span>
+
+  /**
+   * Submit the buyer's single rating for a completed or returned deal.
+   *
+   * @param s the active owning-buyer session
+   * @param deal the completed or returned deal ID
+   * @param score an integer rating from one to five
+   * @param comment the required written feedback
+   * @param anonymous whether public projections should conceal the buyer identity
+   * @return the created review ID
+   * @throws IllegalArgumentException if the deal, rating or duplicate-review check fails
+   */
+  public long review(Session s, long deal, int score, String comment, boolean anonymous) {
+<span class="fc" id="L1943">    return db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L1945">          Row u = user(c, s, &quot;BUYER&quot;), d = one(c, &quot;SELECT * FROM deals WHERE id=?&quot;, deal);</span>
+<span class="fc" id="L1946">          require(</span>
+<span class="pc bpc" id="L1947" title="1 of 2 branches missed.">              d.number(&quot;buyer_id&quot;) == u.number(&quot;id&quot;)</span>
+<span class="fc bfc" id="L1948" title="All 2 branches covered.">                  &amp;&amp; List.of(&quot;COMPLETED&quot;, &quot;RETURNED&quot;).contains(d.text(&quot;status&quot;)),</span>
+              &quot;Only your completed or returned deals can be reviewed.&quot;);
+<span class="fc bfc" id="L1950" title="All 4 branches covered.">          require(score &gt;= 1 &amp;&amp; score &lt;= 5, &quot;Rating must be 1-5.&quot;);</span>
+<span class="fc" id="L1951">          text(comment, 2000, &quot;Review&quot;);</span>
+<span class="fc" id="L1952">          require(</span>
+<span class="fc bfc" id="L1953" title="All 2 branches covered.">              scalar(c, &quot;SELECT count(*) FROM reviews WHERE deal_id=?&quot;, deal) == 0,</span>
+              &quot;This deal already has a review.&quot;);
+<span class="fc" id="L1955">          long id =</span>
+<span class="fc" id="L1956">              insert(</span>
+                  c,
+                  &quot;INSERT INTO reviews(deal_id,buyer_id,seller_id,score,comment,anonymous,created_at) VALUES(?,?,?,?,?,?,?)&quot;,
+<span class="fc" id="L1959">                  deal,</span>
+<span class="fc" id="L1960">                  u.number(&quot;id&quot;),</span>
+<span class="fc" id="L1961">                  d.number(&quot;seller_id&quot;),</span>
+<span class="fc" id="L1962">                  score,</span>
+                  comment,
+<span class="fc bfc" id="L1964" title="All 2 branches covered.">                  anonymous ? 1 : 0,</span>
+<span class="fc" id="L1965">                  now());</span>
+<span class="fc" id="L1966">          notify(</span>
+              c,
+<span class="fc" id="L1968">              d.number(&quot;seller_id&quot;),</span>
+              &quot;RATING_RECEIVED&quot;,
+              &quot;New &quot; + score + &quot;-star review&quot;,
+              id,
+              false);
+<span class="fc" id="L1973">          return id;</span>
+        });
+  }
+
+  /**
+   * Read seller feedback ordered by recency or helpfulness.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - s: The active viewer session.
+   * - seller: A seller ID, or zero to include all sellers.
+   * - helpful: True to sort by helpful-vote count first; false to sort by date first.
+   *
+   * Returns:
+   * - Reviews with helpful counts and viewer vote state. Nonadministrators cannot see hidden
+   *   reviews or the original buyer and deal identity of anonymous reviews.
+   * &lt;/pre&gt;
+   */
+  public List&lt;Row&gt; reviews(Session s, long seller, boolean helpful) {
+<span class="fc" id="L1992">    return db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L1994">          Row u = user(c, s);</span>
+<span class="fc" id="L1995">          List&lt;Row&gt; rows =</span>
+<span class="fc" id="L1996">              query(</span>
+                  c,
+                  &quot;SELECT r.*,b.username buyer,se.username seller,&quot;
+                      + &quot;(SELECT count(*) FROM votes WHERE review_id=r.id) helpful,&quot;
+                      + &quot;r.buyer_id=? own_review,EXISTS(SELECT 1 FROM votes WHERE review_id=r.id AND user_id=?) voted_helpful &quot;
+                      + &quot;FROM reviews r JOIN users b ON b.id=r.buyer_id JOIN users se ON se.id=r.seller_id &quot;
+                      + &quot;WHERE (?=0 OR r.seller_id=?) AND (?=1 OR r.hidden=0) ORDER BY &quot;
+<span class="fc bfc" id="L2003" title="All 2 branches covered.">                      + (helpful ? &quot;helpful DESC,&quot; : &quot;&quot;)</span>
+                      + &quot;r.created_at DESC,r.id DESC&quot;,
+<span class="fc" id="L2005">                  u.number(&quot;id&quot;),</span>
+<span class="fc" id="L2006">                  u.number(&quot;id&quot;),</span>
+<span class="fc" id="L2007">                  seller,</span>
+<span class="fc" id="L2008">                  seller,</span>
+<span class="fc bfc" id="L2009" title="All 2 branches covered.">                  u.is(&quot;role&quot;, &quot;ADMIN&quot;) ? 1 : 0);</span>
+<span class="fc bfc" id="L2010" title="All 2 branches covered.">          for (Row r : rows)</span>
+<span class="fc bfc" id="L2011" title="All 4 branches covered.">            if (!u.is(&quot;role&quot;, &quot;ADMIN&quot;) &amp;&amp; r.number(&quot;anonymous&quot;) == 1) {</span>
+<span class="fc" id="L2012">              r.put(&quot;buyer&quot;, &quot;Anonymous&quot;);</span>
+<span class="fc" id="L2013">              r.remove(&quot;buyer_id&quot;);</span>
+<span class="fc" id="L2014">              r.remove(&quot;deal_id&quot;);</span>
+            }
+<span class="fc" id="L2016">          return rows;</span>
+        });
+  }
+
+  /**
+   * Read a review and its retained transaction context for an authorized administrator.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - s: An active administrator session, checked again on every detail request.
+   * - id: The review to inspect, including hidden reviews and historical targets.
+   *
+   * Returns:
+   * - Review, real participant names, listing context and the agreed deal terms.
+   *   Public anonymous-review projections are not changed by this administrator-only read.
+   * &lt;/pre&gt;
+   */
+  public Row adminReviewDetail(Session s, long id) {
+<span class="fc" id="L2034">    return db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L2036">          user(c, s, &quot;ADMIN&quot;);</span>
+<span class="fc" id="L2037">          return one(</span>
+              c,
+              &quot;SELECT r.*,b.username buyer,se.username seller,l.title listing_title,l.type listing_type,l.status listing_status,l.category,l.location,d.listing_id,d.type deal_type,d.status deal_status,d.price_cents deal_price_cents,d.start_at deal_start_at,d.end_at deal_end_at,d.accepted_at deal_accepted_at,d.completed_at deal_completed_at FROM reviews r JOIN deals d ON d.id=r.deal_id JOIN listings l ON l.id=d.listing_id JOIN users b ON b.id=r.buyer_id JOIN users se ON se.id=r.seller_id WHERE r.id=?&quot;,
+<span class="fc" id="L2040">              id);</span>
+        });
+  }
+
+  /**
+   * Record one helpful vote from a buyer on another buyer's visible review.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - s: The active buyer session.
+   * - id: The visible review to mark helpful.
+   *
+   * Returns:
+   * - No value; a repeated vote from the same buyer leaves the total unchanged.
+   * &lt;/pre&gt;
+   */
+  public void helpful(Session s, long id) {
+<span class="fc" id="L2057">    db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L2059">          Row u = user(c, s, &quot;BUYER&quot;);</span>
+<span class="fc" id="L2060">          Row r = one(c, &quot;SELECT * FROM reviews WHERE id=? AND hidden=0&quot;, id);</span>
+<span class="fc bfc" id="L2061" title="All 2 branches covered.">          require(r.number(&quot;buyer_id&quot;) != u.number(&quot;id&quot;), &quot;You cannot vote for your own review.&quot;);</span>
+<span class="fc" id="L2062">          execute(c, &quot;INSERT OR IGNORE INTO votes VALUES(?,?)&quot;, u.number(&quot;id&quot;), id);</span>
+<span class="fc" id="L2063">          return null;</span>
+        });
+<span class="fc" id="L2065">  }</span>
+
+  public void reply(Session s, long id, String reply) {
+<span class="fc" id="L2068">    db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L2070">          Row u = user(c, s, &quot;SELLER&quot;),</span>
+<span class="fc" id="L2071">              r = one(c, &quot;SELECT * FROM reviews WHERE id=? AND seller_id=? AND hidden=0&quot;, id, u.number(&quot;id&quot;));</span>
+<span class="fc" id="L2072">          execute(</span>
+              c,
+              &quot;UPDATE reviews SET reply=?,replied_at=? WHERE id=?&quot;,
+<span class="fc" id="L2075">              text(reply, 2000, &quot;Reply&quot;),</span>
+<span class="fc" id="L2076">              now(),</span>
+<span class="fc" id="L2077">              id);</span>
+<span class="fc" id="L2078">          notify(c, r.number(&quot;buyer_id&quot;), &quot;REVIEW_REPLY&quot;, &quot;Seller replied: &quot; + reply, id, false);</span>
+<span class="fc" id="L2079">          return null;</span>
+        });
+<span class="fc" id="L2081">  }</span>
+
+  public void storeSentiment(Session s, long id, String value) {
+<span class="fc" id="L2084">    db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L2086">          Row u = user(c, s, &quot;SELLER&quot;);</span>
+<span class="fc" id="L2087">          one(c, &quot;SELECT id FROM reviews WHERE id=? AND seller_id=? AND hidden=0&quot;, id, u.number(&quot;id&quot;));</span>
+<span class="fc" id="L2088">          require(</span>
+<span class="fc" id="L2089">              List.of(&quot;positive&quot;, &quot;neutral&quot;, &quot;negative&quot;).contains(value),</span>
+              &quot;Invalid AI sentiment result.&quot;);
+<span class="fc" id="L2091">          execute(c, &quot;UPDATE reviews SET sentiment=? WHERE id=?&quot;, value, id);</span>
+<span class="fc" id="L2092">          return null;</span>
+        });
+<span class="fc" id="L2094">  }</span>
+
+  /**
+   * Remove a review from public feedback while retaining it for administrator inspection.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - s: The active administrator session.
+   * - id: The exact visible review to hide.
+   * - reason: A required moderation reason, stored in the audit record.
+   *
+   * Returns:
+   * - No value; visibility and the audit entry are saved together. Hidden reviews no longer
+   *   contribute to the seller's public average.
+   * &lt;/pre&gt;
+   */
+  public void hideReview(Session s, long id, String reason) {
+<span class="fc" id="L2111">    db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L2113">          Row u = user(c, s, &quot;ADMIN&quot;);</span>
+<span class="fc" id="L2114">          require(</span>
+<span class="fc" id="L2115">              hideVisibleReview(c, u.number(&quot;id&quot;), id, text(reason, 1000, &quot;Moderation reason&quot;)),</span>
+              &quot;This review is already hidden or no longer exists.&quot;);
+<span class="fc" id="L2117">          return null;</span>
+        });
+<span class="fc" id="L2119">  }</span>
+
+  private boolean hideVisibleReview(Connection c, long administrator, long id, String reason)
+      throws Exception {
+<span class="fc bfc" id="L2123" title="All 2 branches covered.">    if (execute(c, &quot;UPDATE reviews SET hidden=1 WHERE id=? AND hidden=0&quot;, id) == 0) return false;</span>
+<span class="fc" id="L2124">    audit(c, administrator, &quot;HIDE_REVIEW&quot;, id, reason);</span>
+<span class="fc" id="L2125">    return true;</span>
+  }
+
+  /**
+   * Submit a report only while its target remains eligible for moderation.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - s: The active buyer, or the seller reporting their own received review.
+   * - id: The listing or review identity.
+   * - rating: Whether the target is a received review instead of a listing.
+   * - reason: The nonblank explanation confirmed by the reporter.
+   *
+   * Returns:
+   * - No value; one report and its administrator notifications commit together.
+   *   Historical listing access does not authorize a new report after removal.
+   * &lt;/pre&gt;
+   */
+  public void report(Session s, long id, boolean rating, String reason) {
+<span class="fc" id="L2144">    db.transaction(</span>
+        c -&gt; {
+<span class="fc bfc" id="L2146" title="All 2 branches covered.">          Row u = user(c, s, rating ? &quot;SELLER&quot; : &quot;BUYER&quot;);</span>
+<span class="fc bfc" id="L2147" title="All 2 branches covered.">          if (rating)</span>
+<span class="fc" id="L2148">            one(c, &quot;SELECT id FROM reviews WHERE id=? AND seller_id=? AND hidden=0&quot;, id, u.number(&quot;id&quot;));</span>
+          else {
+<span class="fc" id="L2150">            Row target = listing(c, id);</span>
+<span class="fc" id="L2151">            accessible(c, u, target);</span>
+<span class="fc" id="L2152">            require(</span>
+<span class="fc" id="L2153">                publicListing(target),</span>
+                &quot;This listing is removed, deleted or no longer public and cannot be reported.&quot;);
+          }
+<span class="fc" id="L2156">          long report =</span>
+<span class="fc" id="L2157">              insert(</span>
+                  c,
+                  &quot;INSERT INTO reports(reporter_id,listing_id,review_id,reason,created_at) VALUES(?,?,?,?,?)&quot;,
+<span class="fc" id="L2160">                  u.number(&quot;id&quot;),</span>
+<span class="fc bfc" id="L2161" title="All 2 branches covered.">                  rating ? null : id,</span>
+<span class="fc bfc" id="L2162" title="All 2 branches covered.">                  rating ? id : null,</span>
+<span class="fc" id="L2163">                  text(reason, 1000, &quot;Report reason&quot;),</span>
+<span class="fc" id="L2164">                  now());</span>
+<span class="fc" id="L2165">          admins(</span>
+              c,
+              &quot;REPORT_UPDATE&quot;,
+<span class="fc bfc" id="L2168" title="All 2 branches covered.">              &quot;New &quot; + (rating ? &quot;review&quot; : &quot;listing&quot;) + &quot; report #&quot; + report,</span>
+              report,
+              true);
+<span class="fc" id="L2171">          return null;</span>
+        });
+<span class="fc" id="L2173">  }</span>
+
+  private static final String REPORT_WITH_TARGET =
+      &quot;&quot;&quot;
+      SELECT p.*, CASE
+        WHEN l.deleted_at IS NOT NULL THEN 'DELETED'
+        WHEN p.listing_id IS NOT NULL THEN l.status
+        WHEN r.hidden &lt;&gt; 0 THEN 'HIDDEN'
+        ELSE 'VISIBLE'
+      END AS target_status
+      FROM reports p
+      LEFT JOIN listings l ON l.id=p.listing_id
+      LEFT JOIN reviews r ON r.id=p.review_id
+      &quot;&quot;&quot;;
+
+<span class="fc" id="L2188">  enum ReportDecision {</span>
+<span class="fc" id="L2189">    UPHOLD,</span>
+<span class="fc" id="L2190">    REVIEW_ONLY,</span>
+<span class="fc" id="L2191">    DISMISS</span>
+  }
+
+  /**
+   * Read moderation reports with the current state of each target, including historical targets.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - s: The active administrator session.
+   *
+   * Returns:
+   * - Report history and live target status, kept separate from each report's decision status.
+   * &lt;/pre&gt;
+   */
+  public List&lt;Row&gt; reports(Session s) {
+<span class="fc" id="L2206">    return db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L2208">          user(c, s, &quot;ADMIN&quot;);</span>
+<span class="fc" id="L2209">          return query(c, REPORT_WITH_TARGET + &quot;ORDER BY p.created_at DESC,p.id DESC&quot;);</span>
+        });
+  }
+
+  static boolean reportTargetAlreadyModerated(Row report) {
+<span class="fc bfc" id="L2214" title="All 2 branches covered.">    return switch (report.text(&quot;target_status&quot;)) {</span>
+<span class="fc" id="L2215">      case &quot;REMOVED&quot;, &quot;DELETED&quot;, &quot;HIDDEN&quot; -&gt; true;</span>
+<span class="fc" id="L2216">      default -&gt; false;</span>
+    };
+  }
+
+  /** Resolve a pending report by moderating its eligible target or dismissing the report. */
+  public void resolveReport(Session s, long id, boolean uphold, String note) {
+<span class="fc bfc" id="L2222" title="All 2 branches covered.">    decideReport(s, id, uphold ? ReportDecision.UPHOLD : ReportDecision.DISMISS, note);</span>
+<span class="fc" id="L2223">  }</span>
+
+  /**
+   * Record a report decision after checking the target again under the database writer lock.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - s: The active administrator session.
+   * - id: The pending report to handle.
+   * - decision: Moderate an eligible target, record a review of an already moderated target,
+   *   or dismiss the report.
+   * - note: The written resolution supplied by the administrator.
+   *
+   * Returns:
+   * - No value; the decision, notifications and any first-time moderation commit together.
+   * &lt;/pre&gt;
+   */
+  void decideReport(Session s, long id, ReportDecision decision, String note) {
+<span class="fc" id="L2241">    db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L2243">          Row u = user(c, s, &quot;ADMIN&quot;), r = one(c, REPORT_WITH_TARGET + &quot;WHERE p.id=?&quot;, id);</span>
+<span class="fc" id="L2244">          require(r.is(&quot;status&quot;, &quot;PENDING&quot;), &quot;Report already resolved (&quot; + r.text(&quot;status&quot;) + &quot;).&quot;);</span>
+<span class="fc" id="L2245">          String resolution = text(note, 1000, &quot;Resolution note&quot;);</span>
+<span class="fc" id="L2246">          boolean moderated = reportTargetAlreadyModerated(r);</span>
+<span class="fc bfc" id="L2247" title="All 3 branches covered.">          switch (decision) {</span>
+            case UPHOLD -&gt; {
+<span class="fc bfc" id="L2249" title="All 2 branches covered.">              require(</span>
+                  !moderated,
+                  &quot;The target has already been removed or hidden. Record the report decision without changing it.&quot;);
+<span class="fc bfc" id="L2252" title="All 2 branches covered.">              if (r.get(&quot;listing_id&quot;) != null)</span>
+<span class="fc" id="L2253">                remove(c, u.number(&quot;id&quot;), listing(c, r.number(&quot;listing_id&quot;)), resolution, false);</span>
+<span class="fc" id="L2254">              else hideVisibleReview(c, u.number(&quot;id&quot;), r.number(&quot;review_id&quot;), resolution);</span>
+<span class="fc" id="L2255">            }</span>
+            case REVIEW_ONLY -&gt;
+<span class="fc" id="L2257">                require(moderated, &quot;Use Record as reviewed after the target has been removed or hidden.&quot;);</span>
+            case DISMISS -&gt; {}
+          }
+<span class="fc" id="L2260">          execute(</span>
+              c,
+              &quot;UPDATE reports SET status=?,resolution=?,handler_id=?,resolved_at=? WHERE id=?&quot;,
+<span class="fc bfc" id="L2263" title="All 2 branches covered.">              decision == ReportDecision.DISMISS ? &quot;DISMISSED&quot; : &quot;REVIEWED&quot;,</span>
+              resolution,
+<span class="fc" id="L2265">              u.number(&quot;id&quot;),</span>
+<span class="fc" id="L2266">              now(),</span>
+<span class="fc" id="L2267">              id);</span>
+<span class="fc" id="L2268">          String message =</span>
+<span class="fc bfc" id="L2269" title="All 3 branches covered.">              switch (decision) {</span>
+<span class="fc" id="L2270">                case UPHOLD -&gt; &quot;Your report has been reviewed: &quot;;</span>
+<span class="fc" id="L2271">                case REVIEW_ONLY -&gt; &quot;Your report has been reviewed; the target was already moderated: &quot;;</span>
+<span class="fc" id="L2272">                case DISMISS -&gt; &quot;Your report was dismissed: &quot;;</span>
+              };
+<span class="fc" id="L2274">          notify(c, r.number(&quot;reporter_id&quot;), &quot;REPORT_UPDATE&quot;, message + resolution, id, false);</span>
+<span class="fc" id="L2275">          return null;</span>
+        });
+<span class="fc" id="L2277">  }</span>
+
+  public List&lt;Row&gt; users(Session s) {
+<span class="fc" id="L2280">    return db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L2282">          user(c, s, &quot;ADMIN&quot;);</span>
+<span class="fc" id="L2283">          return query(</span>
+              c,
+              &quot;SELECT u.id,u.username,u.full_name,u.role,u.admin_level,u.status,u.verified,u.last_login,u.created_at,(SELECT count(*) FROM listings WHERE seller_id=u.id) listings,(SELECT count(*) FROM deals WHERE buyer_id=u.id OR seller_id=u.id) deals FROM users u ORDER BY u.id&quot;);
+        });
+  }
+
+  /**
+   * Inspect an account's permitted profile and activity without exposing credentials.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - s: The active administrator session, rechecked inside the transaction.
+   * - id: The account to inspect, including deactivated or deleted accounts.
+   *
+   * Returns:
+   * - An explicit profile projection, activity counts and at most twenty recent audit entries.
+   *   Password hashes and session tokens are never selected.
+   * &lt;/pre&gt;
+   */
+  public Row userDetail(Session s, long id) {
+<span class="fc" id="L2303">    return db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L2305">          user(c, s, &quot;ADMIN&quot;);</span>
+<span class="fc" id="L2306">          Row detail =</span>
+<span class="fc" id="L2307">              one(</span>
+                  c,
+                  &quot;SELECT u.id,u.username,u.full_name,u.role,u.admin_level,u.status,u.avatar,u.created_at,u.last_login,u.deleted_at,CASE WHEN u.role='BUYER' THEN u.residence ELSE '' END residence,CASE WHEN u.role='SELLER' THEN u.bio ELSE '' END bio,CASE WHEN u.role='SELLER' THEN u.location ELSE '' END location,CASE WHEN u.role='SELLER' THEN u.verified ELSE 0 END verified,(SELECT count(*) FROM listings WHERE seller_id=u.id) listings,(SELECT count(*) FROM deals WHERE buyer_id=u.id OR seller_id=u.id) deals FROM users u WHERE u.id=?&quot;,
+<span class="fc" id="L2310">                  id);</span>
+<span class="fc" id="L2311">          detail.put(</span>
+              &quot;recent_activity&quot;,
+<span class="fc" id="L2313">              query(</span>
+                  c,
+                  &quot;SELECT action,details,created_at FROM audit WHERE actor_id=? OR (subject_id=? AND action IN ('ADD_USER','EDIT_USER','ACCOUNT_ACTIVE','ACCOUNT_DEACTIVATED','ACCOUNT_DELETED')) ORDER BY created_at DESC,id DESC LIMIT 20&quot;,
+<span class="fc" id="L2316">                  id,</span>
+<span class="fc" id="L2317">                  id));</span>
+<span class="fc" id="L2318">          return detail;</span>
+        });
+  }
+
+  /**
+   * Create a buyer/seller account, or an ordinary administrator under super-admin authority.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - s: The active administrator session, rechecked inside the transaction.
+   * - username: The new globally unique login name.
+   * - name: The new account's nonblank full name.
+   * - password: An initial password satisfying the shared strength rules.
+   * - role: BUYER, SELLER or ADMIN; creating ADMIN requires SUPER_ADMIN.
+   *
+   * Returns:
+   * - The new account identity. This operation never grants SUPER_ADMIN authority.
+   * &lt;/pre&gt;
+   */
+  public long addAccount(Session s, String username, String name, String password, String role) {
+<span class="fc" id="L2338">    return db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L2340">          Row u = user(c, s, &quot;ADMIN&quot;);</span>
+<span class="fc" id="L2341">          require(List.of(&quot;BUYER&quot;, &quot;SELLER&quot;, &quot;ADMIN&quot;).contains(role), &quot;Invalid account type.&quot;);</span>
+<span class="fc bfc" id="L2342" title="All 2 branches covered.">          if (role.equals(&quot;ADMIN&quot;))</span>
+<span class="fc" id="L2343">            require(</span>
+<span class="fc" id="L2344">                u.is(&quot;admin_level&quot;, &quot;SUPER_ADMIN&quot;),</span>
+                &quot;Only a super administrator can create administrator accounts.&quot;);
+<span class="fc" id="L2346">          long id = addUser(c, username, name, password, role, &quot;&quot;, &quot;&quot;, &quot;&quot;);</span>
+<span class="fc" id="L2347">          audit(c, u.number(&quot;id&quot;), &quot;ADD_USER&quot;, id, role);</span>
+<span class="fc" id="L2348">          admins(c, &quot;ACCOUNT_UPDATE&quot;, &quot;Account added: &quot; + username, id, false);</span>
+<span class="fc" id="L2349">          return id;</span>
+        });
+  }
+
+  /**
+   * Validate fixed administrator hierarchy before an account-management operation.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - c: The current transaction connection.
+   * - actor: The authenticated administrator performing the action.
+   * - id: The selected account, distinct from the actor.
+   *
+   * Returns:
+   * - The manageable account. Only a super administrator may manage ordinary admins;
+   *   super-admin accounts use their own profile and cannot be demoted or removed here.
+   * &lt;/pre&gt;
+   */
+  private Row managedAccount(Connection c, Row actor, long id) throws Exception {
+<span class="fc" id="L2368">    Row target = one(c, &quot;SELECT * FROM users WHERE id=?&quot;, id);</span>
+<span class="fc bfc" id="L2369" title="All 2 branches covered.">    require(id != actor.number(&quot;id&quot;), &quot;Use Manage profile to edit your own account.&quot;);</span>
+<span class="fc bfc" id="L2370" title="All 2 branches covered.">    if (target.is(&quot;role&quot;, &quot;ADMIN&quot;)) {</span>
+<span class="fc" id="L2371">      require(</span>
+<span class="fc" id="L2372">          actor.is(&quot;admin_level&quot;, &quot;SUPER_ADMIN&quot;),</span>
+          &quot;Only a super administrator can manage administrator accounts.&quot;);
+<span class="fc" id="L2374">      require(</span>
+<span class="pc bpc" id="L2375" title="1 of 2 branches missed.">          !target.is(&quot;admin_level&quot;, &quot;SUPER_ADMIN&quot;),</span>
+          &quot;Super administrator accounts cannot be changed through account management.&quot;);
+    }
+<span class="fc" id="L2378">    return target;</span>
+  }
+
+  /**
+   * Update an account name and seller identity badge while retaining existing optional fields.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - s: The active administrator session.
+   * - id: The manageable account identity.
+   * - name: The nonblank updated full name.
+   * - verified: Whether an administrator has verified a seller's identity.
+   *
+   * Returns:
+   * - No value; the compatible operation preserves profile fields not supplied by older callers.
+   * &lt;/pre&gt;
+   */
+  public void editAccount(Session s, long id, String name, boolean verified) {
+<span class="fc" id="L2396">    db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L2398">          Row u = user(c, s, &quot;ADMIN&quot;), target = managedAccount(c, u, id);</span>
+<span class="fc" id="L2399">          saveAccountProfile(</span>
+              c,
+              u,
+              target,
+              name,
+<span class="fc" id="L2404">              target.text(&quot;residence&quot;),</span>
+<span class="fc" id="L2405">              target.text(&quot;bio&quot;),</span>
+<span class="fc" id="L2406">              target.text(&quot;location&quot;),</span>
+              verified);
+<span class="fc" id="L2408">          return null;</span>
+        });
+<span class="fc" id="L2410">  }</span>
+
+  /**
+   * Atomically edit the role-specific profile fields available to account management.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - s: The active administrator session.
+   * - id: A buyer/seller account, or an ordinary admin managed by a super administrator.
+   * - name: The nonblank full name, up to 120 characters.
+   * - residence: The optional buyer residence, up to 200 characters; ignored for other roles.
+   * - bio: The optional seller biography, up to 2000 characters; ignored for other roles.
+   * - location: The optional seller meet-up locations, up to 500 characters; ignored for other roles.
+   * - verified: The administrator-verified identity badge, applicable only to sellers.
+   *
+   * Returns:
+   * - No value; permitted changes, audit and account-update notifications commit together.
+   * &lt;/pre&gt;
+   */
+  public void editAccount(
+      Session s,
+      long id,
+      String name,
+      String residence,
+      String bio,
+      String location,
+      boolean verified) {
+<span class="fc" id="L2437">    db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L2439">          Row actor = user(c, s, &quot;ADMIN&quot;), target = managedAccount(c, actor, id);</span>
+<span class="fc" id="L2440">          saveAccountProfile(c, actor, target, name, residence, bio, location, verified);</span>
+<span class="fc" id="L2441">          return null;</span>
+        });
+<span class="fc" id="L2443">  }</span>
+
+  private void saveAccountProfile(
+      Connection c,
+      Row actor,
+      Row target,
+      String name,
+      String residence,
+      String bio,
+      String location,
+      boolean verified)
+      throws Exception {
+<span class="fc bfc" id="L2455" title="All 2 branches covered.">    require(!target.is(&quot;status&quot;, &quot;DELETED&quot;), &quot;Deleted account cannot be edited.&quot;);</span>
+<span class="fc" id="L2456">    String savedName = text(name, 120, &quot;Full name&quot;);</span>
+    String savedResidence =
+<span class="fc bfc" id="L2458" title="All 2 branches covered.">        target.is(&quot;role&quot;, &quot;BUYER&quot;)</span>
+<span class="fc" id="L2459">            ? optionalAccountText(residence, 200, &quot;Residence hall / off-campus&quot;)</span>
+<span class="fc" id="L2460">            : target.text(&quot;residence&quot;);</span>
+    String savedBio =
+<span class="fc bfc" id="L2462" title="All 2 branches covered.">        target.is(&quot;role&quot;, &quot;SELLER&quot;)</span>
+<span class="fc" id="L2463">            ? optionalAccountText(bio, 2000, &quot;Seller bio&quot;)</span>
+<span class="fc" id="L2464">            : target.text(&quot;bio&quot;);</span>
+    String savedLocation =
+<span class="fc bfc" id="L2466" title="All 2 branches covered.">        target.is(&quot;role&quot;, &quot;SELLER&quot;)</span>
+<span class="fc" id="L2467">            ? optionalAccountText(location, 500, &quot;Preferred meet-up locations&quot;)</span>
+<span class="fc" id="L2468">            : target.text(&quot;location&quot;);</span>
+<span class="fc" id="L2469">    long id = target.number(&quot;id&quot;);</span>
+<span class="fc" id="L2470">    execute(</span>
+        c,
+        &quot;UPDATE users SET full_name=?,residence=?,bio=?,location=?,verified=? WHERE id=?&quot;,
+        savedName,
+        savedResidence,
+        savedBio,
+        savedLocation,
+<span class="fc bfc" id="L2477" title="All 4 branches covered.">        target.is(&quot;role&quot;, &quot;SELLER&quot;) &amp;&amp; verified ? 1 : 0,</span>
+<span class="fc" id="L2478">        id);</span>
+<span class="fc" id="L2479">    audit(c, actor.number(&quot;id&quot;), &quot;EDIT_USER&quot;, id, savedName);</span>
+<span class="fc" id="L2480">    admins(c, &quot;ACCOUNT_UPDATE&quot;, &quot;Account updated: &quot; + target.text(&quot;username&quot;), id, false);</span>
+<span class="fc" id="L2481">  }</span>
+
+  private String optionalAccountText(String value, int max, String name) {
+<span class="fc bfc" id="L2484" title="All 4 branches covered.">    require(value != null &amp;&amp; value.length() &lt;= max, name + &quot; must be at most &quot; + max + &quot; characters.&quot;);</span>
+<span class="fc" id="L2485">    return value.strip();</span>
+  }
+
+  /**
+   * Change account availability without destroying accepted deals or private history.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - s: The active administrator session.
+   * - id: A buyer/seller account, or an ordinary admin managed by a super admin.
+   * - status: ACTIVE, DEACTIVATED or irreversible soft-deletion state DELETED.
+   *
+   * Returns:
+   * - No value; sessions, unresolved requests and audit records change atomically.
+   * &lt;/pre&gt;
+   *
+   * @param s the active administrator session
+   * @param id the permitted buyer, seller or ordinary administrator account ID
+   * @param status ACTIVE, DEACTIVATED or the irreversible soft-deletion state DELETED
+   * @throws IllegalArgumentException if the target, state or authority is invalid
+   */
+  public void accountStatus(Session s, long id, String status) {
+<span class="fc" id="L2507">    db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L2509">          Row admin = user(c, s, &quot;ADMIN&quot;), target = managedAccount(c, admin, id);</span>
+<span class="fc" id="L2510">          require(List.of(&quot;ACTIVE&quot;, &quot;DEACTIVATED&quot;, &quot;DELETED&quot;).contains(status), &quot;Invalid status.&quot;);</span>
+<span class="fc bfc" id="L2511" title="All 2 branches covered.">          require(!target.is(&quot;status&quot;, &quot;DELETED&quot;), &quot;Deleted account cannot be restored.&quot;);</span>
+<span class="fc" id="L2512">          execute(</span>
+              c,
+              &quot;UPDATE users SET status=?,deleted_at=CASE WHEN ?='DELETED' THEN ? ELSE deleted_at END WHERE id=?&quot;,
+              status,
+              status,
+<span class="fc" id="L2517">              now(),</span>
+<span class="fc" id="L2518">              id);</span>
+<span class="fc" id="L2519">          execute(c, &quot;DELETE FROM sessions WHERE user_id=?&quot;, id);</span>
+<span class="fc bfc" id="L2520" title="All 2 branches covered.">          if (!status.equals(&quot;ACTIVE&quot;)) {</span>
+            for (Row r :
+<span class="fc bfc" id="L2522" title="All 2 branches covered.">                query(</span>
+                    c,
+                    &quot;SELECT r.* FROM requests r JOIN listings l ON l.id=r.listing_id WHERE (r.buyer_id=? OR l.seller_id=?) AND r.status IN ('PENDING','COUNTERED')&quot;,
+<span class="fc" id="L2525">                    id,</span>
+<span class="fc" id="L2526">                    id)) {</span>
+<span class="fc" id="L2527">              execute(</span>
+                  c,
+                  &quot;UPDATE requests SET status='CANCELLED',revision=revision+1,updated_at=? WHERE id=?&quot;,
+<span class="fc" id="L2530">                  now(),</span>
+<span class="fc" id="L2531">                  r.number(&quot;id&quot;));</span>
+<span class="fc bfc" id="L2532" title="All 2 branches covered.">              if (r.is(&quot;type&quot;, &quot;GIVEAWAY&quot;)) release(c, r.number(&quot;listing_id&quot;));</span>
+<span class="fc" id="L2533">              Row l = listing(c, r.number(&quot;listing_id&quot;));</span>
+<span class="fc" id="L2534">              notify(</span>
+                  c,
+<span class="fc" id="L2536">                  r.number(&quot;buyer_id&quot;),</span>
+                  &quot;ACCOUNT_UPDATE&quot;,
+                  &quot;Request cancelled because an account became unavailable&quot;,
+<span class="fc" id="L2539">                  l.number(&quot;id&quot;),</span>
+                  true);
+<span class="fc" id="L2541">              notify(</span>
+                  c,
+<span class="fc" id="L2543">                  l.number(&quot;seller_id&quot;),</span>
+                  &quot;ACCOUNT_UPDATE&quot;,
+                  &quot;Request cancelled because an account became unavailable&quot;,
+<span class="fc" id="L2546">                  l.number(&quot;id&quot;),</span>
+                  true);
+<span class="fc" id="L2548">            }</span>
+          } else
+            for (Row l :
+<span class="fc bfc" id="L2551" title="All 2 branches covered.">                query(</span>
+                    c,
+                    &quot;SELECT id FROM listings WHERE seller_id=? AND type IN ('LEND','GIVEAWAY') AND status IN ('RESERVED','LENT')&quot;,
+<span class="fc" id="L2554">                    id)) release(c, l.number(&quot;id&quot;));</span>
+<span class="fc" id="L2555">          audit(c, admin.number(&quot;id&quot;), &quot;ACCOUNT_&quot; + status, id, target.text(&quot;username&quot;));</span>
+<span class="fc" id="L2556">          admins(c, &quot;ACCOUNT_UPDATE&quot;, target.text(&quot;username&quot;) + &quot;: &quot; + status, id, false);</span>
+<span class="fc" id="L2557">          return null;</span>
+        });
+<span class="fc" id="L2559">  }</span>
+
+  public List&lt;Row&gt; auditLog(Session s) {
+<span class="fc" id="L2562">    return db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L2564">          user(c, s, &quot;ADMIN&quot;);</span>
+<span class="fc" id="L2565">          return query(c, &quot;SELECT * FROM audit ORDER BY id DESC&quot;);</span>
+        });
+  }
+
+  public String preference(Session s, String name) {
+<span class="fc" id="L2570">    return db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L2572">          Row u = user(c, s);</span>
+<span class="fc" id="L2573">          List&lt;Row&gt; rows =</span>
+<span class="fc" id="L2574">              query(</span>
+                  c,
+                  &quot;SELECT value FROM preferences WHERE user_id=? AND name=?&quot;,
+<span class="fc" id="L2577">                  u.number(&quot;id&quot;),</span>
+                  name);
+<span class="fc bfc" id="L2579" title="All 2 branches covered.">          return rows.isEmpty() ? &quot;&quot; : rows.getFirst().text(&quot;value&quot;);</span>
+        });
+  }
+
+  public void preference(Session s, String name, String value) {
+<span class="fc" id="L2584">    db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L2586">          Row u = user(c, s);</span>
+<span class="fc" id="L2587">          execute(</span>
+              c,
+              &quot;INSERT INTO preferences VALUES(?,?,?) ON CONFLICT(user_id,name) DO UPDATE SET value=excluded.value&quot;,
+<span class="fc" id="L2590">              u.number(&quot;id&quot;),</span>
+<span class="fc" id="L2591">              text(name, 100, &quot;Preference name&quot;),</span>
+              value);
+<span class="fc" id="L2593">          return null;</span>
+        });
+<span class="fc" id="L2595">  }</span>
+
+  /**
+   * Aggregate a seller's timed views, requests and completed deals in a selected date range.
+   *
+   * @param s the active seller session
+   * @param from the inclusive starting timestamp in epoch seconds
+   * @param to the inclusive ending timestamp in epoch seconds
+   * @param weekly true for weekly buckets, or false for monthly buckets
+   * @return period, metric and value projections scoped to the authenticated seller
+   */
+  public List&lt;Row&gt; statistics(Session s, long from, long to, boolean weekly) {
+<span class="fc" id="L2607">    return db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L2609">          Row u = user(c, s, &quot;SELLER&quot;);</span>
+<span class="fc bfc" id="L2610" title="All 2 branches covered.">          String bucket = weekly ? &quot;%Y-W%W&quot; : &quot;%Y-%m&quot;;</span>
+<span class="fc" id="L2611">          return query(</span>
+              c,
+              &quot;SELECT period,metric,count(*) value FROM (SELECT strftime('&quot;
+                  + bucket
+                  + &quot;',v.created_at,'unixepoch','+8 hours') period,'Views' metric FROM views v JOIN listings l ON l.id=v.listing_id WHERE l.seller_id=? AND v.created_at BETWEEN ? AND ? UNION ALL SELECT strftime('&quot;
+                  + bucket
+                  + &quot;',r.created_at,'unixepoch','+8 hours'),'Requests' FROM requests r JOIN listings l ON l.id=r.listing_id WHERE l.seller_id=? AND r.created_at BETWEEN ? AND ? UNION ALL SELECT strftime('&quot;
+                  + bucket
+                  + &quot;',completed_at,'unixepoch','+8 hours'),'Completed deals' FROM deals WHERE seller_id=? AND status IN ('COMPLETED','RETURNED') AND completed_at BETWEEN ? AND ?) GROUP BY period,metric ORDER BY period&quot;,
+<span class="fc" id="L2620">              u.number(&quot;id&quot;),</span>
+<span class="fc" id="L2621">              from,</span>
+<span class="fc" id="L2622">              to,</span>
+<span class="fc" id="L2623">              u.number(&quot;id&quot;),</span>
+<span class="fc" id="L2624">              from,</span>
+<span class="fc" id="L2625">              to,</span>
+<span class="fc" id="L2626">              u.number(&quot;id&quot;),</span>
+<span class="fc" id="L2627">              from,</span>
+<span class="fc" id="L2628">              to);</span>
+        });
+  }
+
+  public void seedDemo(Session s) {
+<span class="fc" id="L2633">    db.transaction(</span>
+        c -&gt; {
+<span class="fc" id="L2635">          user(c, s, &quot;ADMIN&quot;);</span>
+<span class="fc" id="L2636">          require(</span>
+<span class="fc bfc" id="L2637" title="All 2 branches covered.">              scalar(c, &quot;SELECT count(*) FROM users WHERE username='alice'&quot;) == 0,</span>
+              &quot;Demo data already exists.&quot;);
+<span class="fc" id="L2639">          addUser(c, &quot;alice&quot;, &quot;Alice Chan&quot;, &quot;BuyerDemo!2026&quot;, &quot;BUYER&quot;, &quot;Hall I&quot;, &quot;&quot;, &quot;&quot;);</span>
+<span class="fc" id="L2640">          addUser(c, &quot;bob&quot;, &quot;Bob Lee&quot;, &quot;BuyerDemo!2026&quot;, &quot;BUYER&quot;, &quot;Hall II&quot;, &quot;&quot;, &quot;&quot;);</span>
+<span class="fc" id="L2641">          long seller =</span>
+<span class="fc" id="L2642">              addUser(</span>
+                  c,
+                  &quot;charlie&quot;,
+                  &quot;Charlie Wong&quot;,
+                  &quot;SellerDemo!2026&quot;,
+                  &quot;SELLER&quot;,
+                  &quot;&quot;,
+                  &quot;Campus seller&quot;,
+                  &quot;Library&quot;);
+<span class="fc" id="L2651">          execute(c, &quot;UPDATE users SET verified=1 WHERE id=?&quot;, seller);</span>
+<span class="fc" id="L2652">          String[] titles = {&quot;Calculus textbook&quot;, &quot;Study desk lamp&quot;, &quot;Badminton racket&quot;};</span>
+<span class="fc" id="L2653">          String[] types = {&quot;SELL&quot;, &quot;LEND&quot;, &quot;GIVEAWAY&quot;};</span>
+<span class="fc" id="L2654">          String[] photos = {</span>
+<span class="fc" id="L2655">            DemoImages.photo(</span>
+                &quot;Calculus textbook&quot;,
+                new java.awt.Color(47, 85, 151),
+                new java.awt.Color(126, 166, 216)),
+<span class="fc" id="L2659">            DemoImages.photo(</span>
+                &quot;Study desk lamp&quot;,
+                new java.awt.Color(20, 110, 100),
+                new java.awt.Color(120, 200, 180)),
+<span class="fc" id="L2663">            DemoImages.photo(</span>
+                &quot;Badminton racket&quot;,
+                new java.awt.Color(170, 80, 40),
+                new java.awt.Color(240, 170, 90))
+          };
+<span class="fc bfc" id="L2668" title="All 2 branches covered.">          for (int i = 0; i &lt; 3; i++)</span>
+<span class="fc" id="L2669">            insert(</span>
+                c,
+                &quot;INSERT INTO listings(seller_id,title,category,type,item_condition,description,price_cents,duration_seconds,location,photos,status,created_at,updated_at,submitted_at,posted_at) VALUES(?,?,?,?,?,?,?,?,?,?,'LIVE',?,?,?,?)&quot;,
+<span class="fc" id="L2672">                seller,</span>
+                titles[i],
+<span class="fc bfc" id="L2674" title="All 4 branches covered.">                i == 0 ? &quot;Books&quot; : i == 1 ? &quot;Electronics&quot; : &quot;Sports&quot;,</span>
+                types[i],
+                &quot;USED&quot;,
+                &quot;A useful campus item. Please inspect it at the meet-up before completing the deal.&quot;,
+<span class="fc bfc" id="L2678" title="All 2 branches covered.">                i == 0 ? 8000 : 0,</span>
+<span class="fc bfc" id="L2679" title="All 2 branches covered.">                i == 1 ? 2592000 : 0,</span>
+                &quot;Library&quot;,
+<span class="fc" id="L2681">                JSON.toJson(List.of(photos[i])),</span>
+<span class="fc" id="L2682">                now(),</span>
+<span class="fc" id="L2683">                now(),</span>
+<span class="fc" id="L2684">                now(),</span>
+<span class="fc" id="L2685">                now());</span>
+<span class="fc" id="L2686">          return null;</span>
+        });
+<span class="fc" id="L2688">  }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>
