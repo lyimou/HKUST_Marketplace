@@ -1,59 +1,76 @@
-# HKUST Marketplace — Group 46
+# HKUST Marketplace - Group 46
 
-A complete campus marketplace course project built with **Java 21, JavaFX, Maven and SQLite**.
+HKUST Marketplace is a desktop application for buying, selling, borrowing, and giving away campus items. It uses Java 21, JavaFX, Maven, and SQLite.
 
-**Read [PROJECT_GUIDE.md](PROJECT_GUIDE.md) first.** It covers setup, accounts, the three role flows, the database, LLM configuration, business rules, tests and the requirement-to-feature map.
+## Run in IntelliJ IDEA Community Edition
 
-## Quick start
+1. Install **JDK 21** or newer. The submission was tested with JDK 21.
+2. Choose **File → Open**, select the repository's `pom.xml`, and choose **Open as Project**. Allow Maven to finish downloading dependencies.
+3. Set **File → Project Structure → Project SDK** and **Settings → Build, Execution, Deployment → Build Tools → Maven → Runner → JRE** to the same JDK.
+4. In **View → Tool Windows → Maven**, expand **marketplace → Plugins → javafx** and double-click **javafx:run**. Maven compiles the app and configures the JavaFX runtime.
 
-1. Open this directory's `pom.xml` in IntelliJ IDEA and select JDK 21 or newer.
-2. Wait for Maven to download dependencies.
-3. On Windows, double-click `start.cmd`, or run from the project directory:
+From PowerShell in the repository root, set `JAVA_HOME` to your JDK installation and run:
 
 ```powershell
+$env:JAVA_HOME = 'C:\path\to\jdk-21'
 .\mvnw.cmd javafx:run
 ```
 
-Seeded administrator: `admin@ust.hk` / `AdminDemo!2026`.
+On Windows, `start.cmd` runs the same Maven goal. The Maven Wrapper supplies Maven, and the project downloads JavaFX and the SQLite driver automatically. The first build needs an internet connection to download these dependencies.
 
-A fresh database contains only the seeded administrator. Use **Create buyer / seller account** to register, or let the administrator add buyer/seller accounts. Sellers submit listings and administrators approve them before they appear publicly. The administrator workspace has no demo-data import button. Accounts shown in automated screenshots are isolated test fixtures, not accounts automatically added to a new installation.
+## First launch
 
-The database is created automatically at `data/marketplace.db` on first launch. The LLM is optional: all other marketplace features work without a key.
+The application creates `data/marketplace.db` on first launch. A fresh database comes with one demo administrator:
 
-```powershell
-# Automated business tests and JaCoCo
-.\mvnw.cmd clean verify
+| Login role | Username | Initial password |
+|---|---|---|
+| ADMIN (Super admin) | `admin@ust.hk` | `AdminDemo!2026` |
 
-# Includes the JavaFX render smoke test (requires a desktop session)
-.\mvnw.cmd '-Dmarketplace.uiTest=true' verify
+Use **Create buyer / seller account** to register the other roles. Have a seller create a listing and submit it for review, then approve it under **Review submissions** as the administrator. The sample buyers, sellers, and listings shown in the screenshots are test fixtures.
 
-# Normal borrowing rules: minimum 2 hours; the default demo mode uses 5 seconds
-.\mvnw.cmd '-Dmarketplace.testMode=false' javafx:run
+Demo mode uses a five-second minimum borrow duration. To use the normal two-hour minimum, run `.\mvnw.cmd '-Dmarketplace.testMode=false' javafx:run` in PowerShell.
+
+### Password strength rules
+
+New and replacement passwords must meet all of these checks:
+
+- **Length** is 12–128 UTF-16 code units inclusive, measured by Java's `String.length()`.
+- **Uppercase, lowercase, and digit** require at least one ASCII `A`–`Z`, one ASCII `a`–`z`, and one ASCII `0`–`9`.
+- **Symbol** requires at least one UTF-16 code unit for which both `Character.isLetterOrDigit` and `Character.isWhitespace` are false. Unicode symbols and punctuation such as `€`, `。`, or `★` can also satisfy this check.
+- **Whitespace** as defined by Java's `Character.isWhitespace` is rejected, including ordinary spaces, tabs, and line breaks. `U+0085` is also rejected by the letter and digit checks because Java's regex treats it as a line break. Non-breaking spaces such as `U+00A0` may count as symbols under these rules.
+
+The registration form advertises these ASCII symbols:
+
+```text
+! " # $ % & ' ( ) * + , - . / : ; < = > ? @ [ \ ] ^ _ ` { | } ~
 ```
 
-The main class is `com.hkust.marketplace.MarketplaceApp`. Start it through Maven `javafx:run` so the JavaFX native libraries are configured automatically.
+### Optional AI features
+
+On a fresh checkout, copy `config.example.properties` to `config.properties`. Set `LLM_BASE_URL`, `LLM_API_KEY`, and `LLM_MODEL` there, or set the corresponding environment variables. Use the provider's OpenAI-compatible base URL without `/chat/completions`. `config.properties` is ignored by Git. The core marketplace features work without an API key.
+
+## Compile, test, and generate reports
+
+In IDEA, open the Maven panel and double-click **Lifecycle → compile** to compile, or **Lifecycle → test** to run the default JUnit suite. For the complete submission run, create a Maven run configuration for the repo's `pom.xml` and enter `clean verify -Dmarketplace.uiTest=true` in its **Run** field. The JavaFX smoke test requires a desktop session.
+
+From PowerShell, this command runs the complete suite and generates both HTML reports:
+
+```powershell
+.\mvnw.cmd clean verify '-Dmarketplace.uiTest=true' 'org.apache.maven.plugins:maven-surefire-report-plugin:3.6.1:report-only'
+```
+
+Open `target/reports/surefire.html` for the test results and `target/site/jacoco/index.html` for coverage. The submission run passed **327/327 tests** with **81.25% overall branch coverage**. The automated AI tests use a local mock provider.
 
 ## Assessment evidence
 
+All five required assessment materials are included in [`docs/`](docs/).
+
 | Material | Entry point |
 |---|---|
-| Setup, user flows and requirement mapping | [Project guide](PROJECT_GUIDE.md) |
-| Unit tests and overall branch coverage | [Test results](docs/test-results.md), [Unit Test Report](docs/unittest_report/surefire.html), [Coverage Report](docs/Coverage_report/index.html) |
-| Manual acceptance procedure | [Acceptance and testing](docs/acceptance-and-testing.md) |
-| Reusable black-box test sequence with inputs and Task mapping (Chinese) | [Black-box test plan](docs/blackbox-test-plan-zh.md) |
-| Implemented tasks (JavaDoc) | [Task-to-implementation index](docs/apidocs/com/hkust/marketplace/package-summary.html#implemented-tasks) for all 29 tasks; [JavaDoc home](docs/apidocs/index.html). Regenerate with `./mvnw.cmd javadoc:javadoc`. |
-| Architecture, algorithms, assumptions and highlights | [Supplementary Notes (PDF)](docs/supplementary/HKUST-Marketplace-Supplementary-Notes.pdf), [Markdown](docs/supplementary/supplementary-notes.md) |
-| Demonstration sequence | [Demo script](docs/demo-script.md) |
-| AI configuration and factual-review warning | [LLM demo](docs/llm-demo.md) |
-| Corrected defects and regression evidence | [Bug fix notes](docs/bug-fix-notes.md) |
-| Requested interface changes and rationale | [UI revision notes](docs/ui-revision-notes.md) |
-| Borrowing, reporting, navigation and multi-admin revisions | [Interface and permission revisions](docs/interface-and-permission-revisions.md) |
-| TA clarification: seconds-based minimum and expired-borrow auto rejection | [Borrowing clarification](docs/ta-borrow-clarifications.md) |
-| Buyer/seller information and historical message cleanup | [Presentation cleanup](docs/presentation-cleanup.md) |
-| Administrator review context and AI word budgets | [Review context and AI lengths](docs/admin-review-and-ai-lengths.md) |
-| User details, role-specific editing, photos and usability revisions (Chinese) | [Nine-item review and operation guide](docs/user-and-listing-usability-revisions-zh.md) |
-| Readable versions, stored details, buyer previews and numeric sorting (Chinese) | [History, preview and sorting guide](docs/history-preview-and-sorting-zh.md) |
-| Declared task allocation | [Team contribution map](docs/team-contribution.md) |
-| Existing execution screenshots | [Buyer](docs/screenshots/buyer-marketplace.png), [Admin](docs/screenshots/admin-users.png), [Seller editor](docs/screenshots/seller-editor.png) |
+| Application screenshots showing sample inputs and outputs | [Black-box execution evidence (PDF)](docs/screenshots/HKUST-Marketplace-Blackbox-Execution-Evidence.pdf) |
+| Unit testing for the implemented tasks (**100% pass**, 327/327) | [JUnit test report](docs/unittest_report/surefire.html) and [test summary](docs/test-results.md) |
+| Coverage test (**81.25% branch coverage**, above the 65% requirement) | [JaCoCo coverage report](docs/Coverage_report/index.html) |
+| JavaDoc for the implemented tasks | [Task-to-implementation index](docs/JavaDoc/com/hkust/marketplace/package-summary.html#implemented-tasks) and [JavaDoc home](docs/JavaDoc/index.html) |
+| Supplementary Notes | [Supplementary Notes (PDF)](docs/supplementary/HKUST-Marketplace-Supplementary-Notes.pdf) |
 
-The full suite passes **327/327 tests** with **81.25% overall branch coverage**. Public registration shows buyer residence or seller bio/meet-up locations according to the selected role and saves only the applicable fields. AI regression tests use only a localhost provider and dummy credentials. Sentiment classification accepts only a complete canonical label after limited formatting normalization; explanations are rejected. Keep real credentials in the ignored `config.properties`; the example file contains no key. AI text remains editable and must be fact-checked before applying.
+For setup and role workflows, see the [project guide](PROJECT_GUIDE.md). For manual testing and demonstration, see the [acceptance checks](docs/acceptance-and-testing.md), [black-box test plan](docs/blackbox-test-plan.md), and [demo script](docs/demo-script.md). The [team responsibility map](docs/team-contribution.md) lists the task allocation.
