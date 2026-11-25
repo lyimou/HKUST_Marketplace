@@ -8,4 +8,4 @@ This table records the allocation declared in the team's Activity 1 PDF. It is a
 | Huang For Wa | Task 2 — Seller; shared Task 3 — Admin |
 | Both members | Class diagram and use-case diagram |
 
-The final integrated behavior and its automated evidence are described in [the project guide](../PROJECT_GUIDE.md), [test results](test-results.md) and [Supplementary Notes](supplementary-notes.md). The team should confirm the final submission allocation and demonstrate the assigned tasks together.
+The final integrated behavior and its automated evidence are described in [the project guide](../PROJECT_GUIDE.md), [test results](test-results.md) and [Supplementary Notes (PDF)](supplementary/HKUST-Marketplace-Supplementary-Notes.pdf). The team should confirm the final submission allocation and demonstrate the assigned tasks together.

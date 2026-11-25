@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="zh"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>MaintenanceMain.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">marketplace</a> &gt; <a href="index.source.html" class="el_package">com.hkust.marketplace</a> &gt; <span class="el_source">MaintenanceMain.java</span></div><h1>MaintenanceMain.java</h1><pre class="source lang-java linenums">package com.hkust.marketplace;
+
+import java.nio.file.Path;
+import java.util.concurrent.CountDownLatch;
+
+/** Optional independent worker for reminders while every JavaFX window is closed. */
+<span class="nc" id="L7">public final class MaintenanceMain {</span>
+  /**
+   * Run the persisted maintenance loop until the process is stopped.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - args: Unused; configure database path and test mode through system properties.
+   *
+   * Returns:
+   * - No value; the worker remains active without an authenticated user session.
+   * &lt;/pre&gt;
+   */
+  public static void main(String[] args) throws InterruptedException {
+<span class="nc" id="L20">    MarketplaceService service =</span>
+        new MarketplaceService(
+<span class="nc" id="L22">            Path.of(System.getProperty(&quot;marketplace.db&quot;, &quot;data/marketplace.db&quot;)),</span>
+<span class="nc" id="L23">            Boolean.parseBoolean(System.getProperty(&quot;marketplace.testMode&quot;, &quot;true&quot;)));</span>
+<span class="nc" id="L24">    Runtime.getRuntime().addShutdownHook(new Thread(service::close));</span>
+<span class="nc" id="L25">    service.startMaintenance();</span>
+<span class="nc" id="L26">    System.out.println(&quot;Marketplace reminder/return worker is running. Stop with Ctrl+C.&quot;);</span>
+<span class="nc" id="L27">    new CountDownLatch(1).await();</span>
+<span class="nc" id="L28">  }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

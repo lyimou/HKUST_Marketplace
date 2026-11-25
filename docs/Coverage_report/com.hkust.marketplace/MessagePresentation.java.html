@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="zh"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>MessagePresentation.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">marketplace</a> &gt; <a href="index.source.html" class="el_package">com.hkust.marketplace</a> &gt; <span class="el_source">MessagePresentation.java</span></div><h1>MessagePresentation.java</h1><pre class="source lang-java linenums">package com.hkust.marketplace;
+
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** Display retained system messages without changing their persisted historical content. */
+final class MessagePresentation {
+<span class="fc" id="L12">  private static final DateTimeFormatter HONG_KONG_TIME =</span>
+<span class="fc" id="L13">      DateTimeFormatter.ofPattern(&quot;dd MMM uuuu, HH:mm:ss&quot;, Locale.ENGLISH)</span>
+<span class="fc" id="L14">          .withZone(ZoneId.of(&quot;Asia/Hong_Kong&quot;));</span>
+<span class="fc" id="L15">  private static final Pattern OLD_BORROW =</span>
+<span class="fc" id="L16">      Pattern.compile(&quot;^Borrow #\\d+ due (\\S+)(?: \\(catch-up\\))?$&quot;);</span>
+<span class="fc" id="L17">  private static final Pattern OLD_DEAL =</span>
+<span class="fc" id="L18">      Pattern.compile(&quot;^Deal #\\d+: (RETURNED|COMPLETED)(\\. You can now rate the seller\\.)?$&quot;);</span>
+<span class="fc" id="L19">  private static final Pattern OLD_CHAT = Pattern.compile(&quot;^New message in conversation #\\d+$&quot;);</span>
+<span class="fc" id="L20">  private static final Pattern OLD_REPORT = Pattern.compile(&quot;^Report #\\d+: ?([\\s\\S]*)$&quot;);</span>
+<span class="fc" id="L21">  private static final Pattern OLD_PROPOSAL =</span>
+<span class="fc" id="L22">      Pattern.compile(&quot;^(Counter: )?Formal borrow: (\\S+) to (\\S+)$&quot;);</span>
+
+  private MessagePresentation() {}
+
+  static String hongKongTime(long seconds) {
+<span class="fc" id="L27">    return HONG_KONG_TIME.format(Instant.ofEpochSecond(seconds)) + &quot; (Hong Kong time)&quot;;</span>
+  }
+
+  static String borrowingPeriod(long start, long end) {
+<span class="fc" id="L31">    return HONG_KONG_TIME.format(Instant.ofEpochSecond(start)) + &quot; to &quot; + hongKongTime(end);</span>
+  }
+
+  /**
+   * Format only known legacy notification templates, retaining arbitrary user-written text.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - notice: A notification already restricted to its authenticated recipient.
+   * - subject: A readable listing title resolved from the stored reference, or a safe fallback.
+   *
+   * Returns:
+   * - Display text without technical record numbers in known system prefixes. Original
+   *   message storage, administrator diagnostics and user-written numbers are not rewritten.
+   * &lt;/pre&gt;
+   */
+  static String notification(Row notice, String subject) {
+<span class="fc" id="L48">    String original = notice.text(&quot;message&quot;);</span>
+    Matcher match;
+<span class="fc bfc" id="L50" title="All 5 branches covered.">    switch (notice.text(&quot;category&quot;)) {</span>
+      case &quot;BORROW_REMINDER&quot;:
+<span class="fc" id="L52">        match = OLD_BORROW.matcher(original);</span>
+<span class="fc bfc" id="L53" title="All 2 branches covered.">        if (match.matches()) {</span>
+          try {
+<span class="fc" id="L55">            return &quot;Return reminder for &quot;</span>
+                + subject
+                + &quot;: due &quot;
+<span class="fc" id="L58">                + hongKongTime(Instant.parse(match.group(1)).getEpochSecond())</span>
+                + &quot;.&quot;;
+<span class="fc" id="L60">          } catch (RuntimeException invalidDate) {</span>
+<span class="fc" id="L61">            return &quot;Please check the return date for &quot; + subject + &quot;.&quot;;</span>
+          }
+        }
+        break;
+      case &quot;DEAL_COMPLETED&quot;:
+<span class="fc" id="L66">        match = OLD_DEAL.matcher(original);</span>
+<span class="fc bfc" id="L67" title="All 2 branches covered.">        if (match.matches())</span>
+<span class="fc bfc" id="L68" title="All 2 branches covered.">          return (match.group(1).equals(&quot;RETURNED&quot;) ? &quot;Returned: &quot; : &quot;Completed: &quot;)</span>
+              + subject
+              + &quot;.&quot;
+<span class="fc bfc" id="L71" title="All 2 branches covered.">              + (match.group(2) == null ? &quot;&quot; : &quot; You can now rate the seller.&quot;);</span>
+        break;
+      case &quot;NEW_MESSAGE&quot;:
+<span class="fc bfc" id="L74" title="All 2 branches covered.">        if (OLD_CHAT.matcher(original).matches()) return &quot;New message about &quot; + subject + &quot;.&quot;;</span>
+        break;
+      case &quot;REPORT_UPDATE&quot;:
+<span class="fc" id="L77">        match = OLD_REPORT.matcher(original);</span>
+<span class="fc bfc" id="L78" title="All 2 branches covered.">        if (match.matches()) return &quot;Report update: &quot; + match.group(1);</span>
+        break;
+      default:
+        break;
+    }
+<span class="fc" id="L83">    return original;</span>
+  }
+
+  /**
+   * Render exact old borrowing snapshots in the application's shared time zone.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - message: A retained message row, including its formal/text kind.
+   *
+   * Returns:
+   * - The original text, or an equivalent Hong Kong time presentation of a known old
+   *   formal borrowing snapshot. Free-text messages and persisted snapshots stay intact.
+   * &lt;/pre&gt;
+   */
+  static String conversation(Row message) {
+<span class="fc" id="L99">    String original = message.text(&quot;content&quot;);</span>
+<span class="fc bfc" id="L100" title="All 2 branches covered.">    if (!message.is(&quot;kind&quot;, &quot;FORMAL_OFFER&quot;)) return original;</span>
+<span class="fc" id="L101">    Matcher match = OLD_PROPOSAL.matcher(original);</span>
+<span class="fc bfc" id="L102" title="All 2 branches covered.">    if (!match.matches()) return original;</span>
+    try {
+<span class="fc bfc" id="L104" title="All 2 branches covered.">      return (match.group(1) == null ? &quot;&quot; : match.group(1))</span>
+          + &quot;Formal borrow: &quot;
+<span class="fc" id="L106">          + borrowingPeriod(</span>
+<span class="fc" id="L107">              Instant.parse(match.group(2)).getEpochSecond(),</span>
+<span class="fc" id="L108">              Instant.parse(match.group(3)).getEpochSecond());</span>
+<span class="fc" id="L109">    } catch (RuntimeException invalidDate) {</span>
+<span class="fc" id="L110">      return original;</span>
+    }
+  }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

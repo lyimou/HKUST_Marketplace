@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="zh"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DemoImages.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">marketplace</a> &gt; <a href="index.source.html" class="el_package">com.hkust.marketplace</a> &gt; <span class="el_source">DemoImages.java</span></div><h1>DemoImages.java</h1><pre class="source lang-java linenums">package com.hkust.marketplace;
+
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.GradientPaint;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.util.Base64;
+import javax.imageio.ImageIO;
+
+/** Generates small, self-contained demo cover images for the seeded marketplace listings. */
+final class DemoImages {
+  private DemoImages() {}
+
+  /**
+   * Draw a labelled gradient cover and return it as Base64 PNG.
+   *
+   * &lt;pre&gt;
+   * Args:
+   * - title: Short item title shown on the cover.
+   * - from: Top-left gradient colour.
+   * - to: Bottom-right gradient colour.
+   *
+   * Returns:
+   * - Base64 PNG content accepted by Photos.validate.
+   * &lt;/pre&gt;
+   */
+  static String photo(String title, Color from, Color to) {
+<span class="fc" id="L32">    BufferedImage image = new BufferedImage(640, 400, BufferedImage.TYPE_INT_RGB);</span>
+<span class="fc" id="L33">    Graphics2D graphics = image.createGraphics();</span>
+    try {
+<span class="fc" id="L35">      graphics.setRenderingHint(</span>
+          RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+<span class="fc" id="L37">      graphics.setPaint(new GradientPaint(0, 0, from, 640, 400, to));</span>
+<span class="fc" id="L38">      graphics.fillRect(0, 0, 640, 400);</span>
+
+<span class="fc" id="L40">      graphics.setColor(new Color(255, 255, 255, 225));</span>
+<span class="fc" id="L41">      graphics.setFont(new Font(&quot;SansSerif&quot;, Font.BOLD, 42));</span>
+<span class="fc" id="L42">      graphics.drawString(title, 42, 190);</span>
+
+<span class="fc" id="L44">      graphics.setFont(new Font(&quot;SansSerif&quot;, Font.PLAIN, 20));</span>
+<span class="fc" id="L45">      graphics.setColor(new Color(255, 255, 255, 190));</span>
+<span class="fc" id="L46">      graphics.drawString(&quot;HKUST Marketplace · demo&quot;, 44, 238);</span>
+    } finally {
+<span class="fc" id="L48">      graphics.dispose();</span>
+    }
+
+<span class="fc" id="L51">    try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {</span>
+<span class="fc" id="L52">      ImageIO.write(image, &quot;png&quot;, output);</span>
+<span class="fc" id="L53">      return Base64.getEncoder().encodeToString(output.toByteArray());</span>
+<span class="nc" id="L54">    } catch (IOException e) {</span>
+<span class="nc" id="L55">      throw new IllegalStateException(&quot;Cannot build demo image&quot;, e);</span>
+    }
+  }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

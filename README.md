@@ -38,11 +38,11 @@ The main class is `com.hkust.marketplace.MarketplaceApp`. Start it through Maven
 | Material | Entry point |
 |---|---|
 | Setup, user flows and requirement mapping | [Project guide](PROJECT_GUIDE.md) |
-| Unit tests and overall branch coverage | [Test results](docs/test-results.md) |
+| Unit tests and overall branch coverage | [Test results](docs/test-results.md), [Unit Test Report](docs/unittest_report/surefire.html), [Coverage Report](docs/Coverage_report/index.html) |
 | Manual acceptance procedure | [Acceptance and testing](docs/acceptance-and-testing.md) |
 | Reusable black-box test sequence with inputs and Task mapping (Chinese) | [Black-box test plan](docs/blackbox-test-plan-zh.md) |
 | Implemented tasks (JavaDoc) | [Task-to-implementation index](docs/apidocs/com/hkust/marketplace/package-summary.html#implemented-tasks) for all 29 tasks; [JavaDoc home](docs/apidocs/index.html). Regenerate with `./mvnw.cmd javadoc:javadoc`. |
-| Architecture, algorithms, assumptions and highlights | [Supplementary Notes](docs/supplementary-notes.md) |
+| Architecture, algorithms, assumptions and highlights | [Supplementary Notes (PDF)](docs/supplementary/HKUST-Marketplace-Supplementary-Notes.pdf), [Markdown](docs/supplementary/supplementary-notes.md) |
 | Demonstration sequence | [Demo script](docs/demo-script.md) |
 | AI configuration and factual-review warning | [LLM demo](docs/llm-demo.md) |
 | Corrected defects and regression evidence | [Bug fix notes](docs/bug-fix-notes.md) |
@@ -56,4 +56,4 @@ The main class is `com.hkust.marketplace.MarketplaceApp`. Start it through Maven
 | Declared task allocation | [Team contribution map](docs/team-contribution.md) |
 | Existing execution screenshots | [Buyer](docs/screenshots/buyer-marketplace.png), [Admin](docs/screenshots/admin-users.png), [Seller editor](docs/screenshots/seller-editor.png) |
 
-The current fixes pass **318/318 tests** with **79.90% overall branch coverage**. Public registration shows buyer residence or seller bio/meet-up locations according to the selected role and saves only the applicable fields. AI regression tests use only a localhost provider and dummy credentials. Sentiment classification accepts only a complete canonical label after limited formatting normalization; explanations are rejected. Keep real credentials in the ignored `config.properties`; the example file contains no key. AI text remains editable and must be fact-checked before applying.
+The full suite passes **327/327 tests** with **81.25% overall branch coverage**. Public registration shows buyer residence or seller bio/meet-up locations according to the selected role and saves only the applicable fields. AI regression tests use only a localhost provider and dummy credentials. Sentiment classification accepts only a complete canonical label after limited formatting normalization; explanations are rejected. Keep real credentials in the ignored `config.properties`; the example file contains no key. AI text remains editable and must be fact-checked before applying.
