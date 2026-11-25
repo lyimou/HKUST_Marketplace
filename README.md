@@ -28,6 +28,8 @@ The application creates `data/marketplace.db` on first launch. A fresh database 
 
 Use **Create buyer / seller account** to register the other roles. Have a seller create a listing and submit it for review, then approve it under **Review submissions** as the administrator. The sample buyers, sellers, and listings shown in the screenshots are test fixtures.
 
+When data changes, you may need to click **Refresh** to see the latest information.
+
 Demo mode uses a five-second minimum borrow duration. To use the normal two-hour minimum, run `.\mvnw.cmd '-Dmarketplace.testMode=false' javafx:run` in PowerShell.
 
 ### Password strength rules
