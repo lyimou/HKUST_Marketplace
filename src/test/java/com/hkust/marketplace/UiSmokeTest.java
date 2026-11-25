@@ -508,6 +508,9 @@ class UiSmokeTest {
                               .findFirst()
                               .orElseThrow();
                       capture(editPopup.getScene(), dir.resolve("ADMIN-edit-existing.png"));
+                      assertTrue(
+                          comboContaining(editPopup.getScene().getRoot(), "charlie").isDisabled(),
+                          "administrator must not reassign an existing listing through the editor");
                       editPopup.close();
                     }
                     call(app, "reviews", role.equals("ADMIN") ? 0L : sellerId);
@@ -1126,6 +1129,15 @@ class UiSmokeTest {
     return (ComboBox<String>) nodes(root).stream().filter(node -> node instanceof ComboBox<?> c
         && (label.equals(c.getAccessibleText()) || label.equals(c.getPromptText())))
         .findFirst().orElseThrow();
+  }
+
+  @SuppressWarnings("unchecked")
+  private static ComboBox<String> comboContaining(Node root, String item) {
+    return (ComboBox<String>) nodes(root).stream()
+        .filter(node -> node instanceof ComboBox<?> c
+            && c.getItems().stream().anyMatch(value -> String.valueOf(value).contains(item)))
+        .findFirst()
+        .orElseThrow();
   }
 
   @SuppressWarnings("unchecked")
